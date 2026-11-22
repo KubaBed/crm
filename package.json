@@ -42,8 +42,10 @@
 		}
 	},
 	"overrides": {
+		"@better-auth/core": "1.6.35",
 		"proxy-addr": "2.0.8",
-		"dompurify": "3.4.17"
+		"dompurify": "3.4.17",
+		"shell-quote": "1.12.0"
 	},
 	"workspaces": [
 		"apps/*",
