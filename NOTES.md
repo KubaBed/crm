@@ -322,3 +322,19 @@
 - Wybór Kuby (B + A): ręczny `gh workflow run` (kursy z 20.10, HTTP 201), joby pg_cron `crm-sync-rates`
   (05:17) i `crm-archive-prune` (05:22), test `net.http_post` z bazy = 201 dla obu. `cron-daily` wyłączony
   przez API (`disabled_manually`).
+
+## 2026-11-23 - better-auth 1.7.7 (gałąź `chore/better-auth-1.7`, niezacommitowane)
+
+- Worktree `~/Projekty/crm-better-auth-1.7`. Pełny merge `upstream/main` odłożony: 34 konflikty, bo better-auth 1.7.7
+  siedzi w commicie `ee56599` razem z redesignem Neo (314 plików). Przeniesiona tylko część auth z tego commita.
+- Zmiany: better-auth, sso, api-key i core 1.6.35 -> 1.7.7, nestjs-better-auth 2.8.0, override multer 2.5.0;
+  Slack przez `linkSocial` i ścieżki `/link-social`, `/callback`, nowy `slack-oauth-callback.ts` przekierowuje
+  stary adres `/oauth2/callback/slack`; `getAccessToken` po `accountId`.
+- Sprawdzone lokalnie: check-types 13/13, lint, lint:slop, build api i app. Testy z bazą `crm_test` (colima +
+  `crm-postgres`, `bun --env-file=.env run --filter=@crm/db db:test`): auth 44/44 razem ze strażnikiem Slacka,
+  api 393, app 175, db 115. Jedyny czerwony to `agent: retireExhausted`, pada tak samo na `workshift`.
+- Na działającej instancji lokalnej: `sign-in/social` i `link-social` dla Google zwracają adres accounts.google.com,
+  sesja dev działa, strażnik Slacka daje 401 bez sesji i 403 dla osoby spoza workspace, stare `/sign-in/oauth2` = 404.
+  Lokalny `.env` nie ma zmiennych Slacka, więc pełne łączenie Slacka i prawdziwe logowanie Google zostają na preview.
+- `docs/connections.md` poprawiony na nowe ścieżki (tekst z upstreamu).
+- Audyt 147 -> 137. Pozostałe alerty better-auth dotyczą kopii 1.4.22 w `@better-auth/cli` (dev).
