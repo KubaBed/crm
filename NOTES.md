@@ -338,3 +338,18 @@
   Lokalny `.env` nie ma zmiennych Slacka, więc pełne łączenie Slacka i prawdziwe logowanie Google zostają na preview.
 - `docs/connections.md` poprawiony na nowe ścieżki (tekst z upstreamu).
 - Audyt 147 -> 137. Pozostałe alerty better-auth dotyczą kopii 1.4.22 w `@better-auth/cli` (dev).
+
+## 2026-12-07 - sync wraca po ponownym logowaniu, CI na bunie 1.4.3
+
+- PR #12 (`2e9e78d`): `onConnected` w serwisach Google i Microsoft wraca źródło z `NEEDS_RECONNECT` do `IDLE`, gdy zakres
+  jest przyznany, konto ma refresh token i `account.updatedAt` jest nowsze niż `updatedAt` wiersza `mailboxSync`.
+  Upstream (`ee56599`) tego nie ma, to nasza różnica. Test: `apps/api/test/mailbox-reconnect.spec.ts`.
+  Wdrożone na prod 7.12 10:58 UTC (`crm-3v8o3xgex`); rollback w Vercelu do `crm-qnrlj8hc4`. Migracji nie było.
+- Znane ograniczenie: odświeżenie access tokenu też zmienia `account.updatedAt`, więc źródło zatrzymane przez 401 z API
+  (nie przez token) ponawia się ok. raz na godzinę.
+- PR #13 (`6b64e1b`): `packageManager` i `devEngines` na bun 1.4.3. Od PR #11 `bun.lock` ma `lockfileVersion: 3`,
+  którego bun 1.3.12 nie czyta, więc CI padało na `bun install --frozen-lockfile`.
+- `agent: retireExhausted` padał lokalnie przez stare wiersze w `crm_test`. Po `db:test --reset` przechodzi (367/367).
+- Sygnał: nocny przegląd infry pyta `mailboxSync` o wiersze z `lastSyncedAt` starszym niż 24 h i zgłasza P1
+  (`~/.claude/headless-jobs/infra-przeglad/prompt.md`, sekcja B punkt 4).
+
