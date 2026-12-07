@@ -42,7 +42,8 @@
 		}
 	},
 	"overrides": {
-		"@better-auth/core": "1.6.35",
+		"@better-auth/core": "1.7.7",
+		"@nestjs/platform-express>multer": "2.5.0",
 		"proxy-addr": "2.0.8",
 		"dompurify": "3.4.17",
 		"shell-quote": "1.12.0"
