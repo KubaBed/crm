@@ -79,6 +79,17 @@ export class SyncStateService {
 		});
 	}
 
+	async resume(id: string): Promise<void> {
+		await this.db.mailboxSync.updateMany({
+			where: { id, status: GoogleSyncStatus.NEEDS_RECONNECT },
+			data: {
+				status: GoogleSyncStatus.IDLE,
+				lastError: null,
+				retryAfter: null,
+			},
+		});
+	}
+
 	async markRunning(id: string): Promise<void> {
 		await this.db.mailboxSync.update({
 			where: { id },

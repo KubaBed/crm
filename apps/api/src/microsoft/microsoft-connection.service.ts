@@ -1,5 +1,10 @@
 import { isMicrosoftConfigured, signsInWithMicrosoft } from "@crm/auth";
-import type { Db, Prisma } from "@crm/db";
+import {
+	type Db,
+	GoogleSyncStatus,
+	type MailboxSyncModel as MailboxSync,
+	type Prisma,
+} from "@crm/db";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ActivityStampService } from "../crm/activity-stamp.service";
 import { InjectDatabase } from "../database/database.constants";
@@ -76,24 +81,59 @@ export class MicrosoftConnectionService {
 			this.state.listForUser(userId, MICROSOFT_SYNC_SOURCES),
 		]);
 
-		const known = new Set(existing.map((row) => row.source));
+		const known = new Map(existing.map((row) => [row.source, row]));
 
 		const added: string[] = [];
+		const stale: MailboxSync[] = [];
 
 		for (const source of MICROSOFT_SYNC_SOURCES) {
 			if (!granted.has(SCOPE_FOR_SOURCE[source])) continue;
-			if (known.has(source)) continue;
+
+			const row = known.get(source);
+			if (row) {
+				if (row.status === GoogleSyncStatus.NEEDS_RECONNECT) stale.push(row);
+				continue;
+			}
 
 			await this.state.ensure(userId, source, { autoCreate: false });
 
 			added.push(source);
 		}
 
+		await this.resume(userId, stale);
+
 		if (added.length > 0) {
 			this.logger.log({
 				message: "Microsoft connected",
 				userId,
 				sources: added,
+			});
+		}
+	}
+
+	private async resume(userId: string, stale: MailboxSync[]): Promise<void> {
+		if (stale.length === 0) return;
+
+		const renewedAt = await this.tokens.credentialsUpdatedAt(
+			userId,
+			MICROSOFT_PROVIDER_ID,
+		);
+		if (!renewedAt) return;
+
+		const resumed: string[] = [];
+
+		for (const row of stale) {
+			if (renewedAt.getTime() <= row.updatedAt.getTime()) continue;
+
+			await this.state.resume(row.id);
+			resumed.push(row.source);
+		}
+
+		if (resumed.length > 0) {
+			this.logger.log({
+				message: "Microsoft reconnected",
+				userId,
+				sources: resumed,
 			});
 		}
 	}

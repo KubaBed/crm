@@ -67,6 +67,18 @@ export class MailboxTokenService {
 		return Boolean(account?.refreshToken);
 	}
 
+	async credentialsUpdatedAt(
+		userId: string,
+		providerId: MailboxProviderId,
+	): Promise<Date | null> {
+		const account = await this.db.account.findFirst({
+			where: { userId, providerId, refreshToken: { not: null } },
+			select: { updatedAt: true },
+		});
+
+		return account?.updatedAt ?? null;
+	}
+
 	async accessTokenFor(
 		userId: string,
 		source: SyncSource,
