@@ -158,26 +158,36 @@ export class GmailSyncService {
 			return this.handleFailure(row, history);
 		}
 
-		const ids = new Set<string>();
-		for (const entry of history.data.history ?? []) {
-			for (const added of entry.messagesAdded ?? []) {
-				if (added.message?.id) ids.add(added.message.id);
-			}
-		}
+		// History records arrive oldest first. The cursor may only move past a
+		// record once every message it added has been handled (stored, rejected
+		// by the matcher, or gone), or those messages would be skipped for good.
+		const entries = (history.data.history ?? []).map((entry) => ({
+			id: entry.id ?? null,
+			messageIds: (entry.messagesAdded ?? [])
+				.map((added) => added.message?.id)
+				.filter((id): id is string => Boolean(id)),
+		}));
 
-		const { written, remaining } = await this.ingest(
+		const ids = [...new Set(entries.flatMap((entry) => entry.messageIds))];
+
+		const { written, handled } = await this.ingest(
 			row,
 			accessToken,
 			mailbox,
-			[...ids],
+			ids,
 			deadline,
 		);
 
+		const cursor = this.advance(
+			startHistoryId,
+			entries,
+			handled,
+			history.data.nextPageToken ? null : (history.data.historyId ?? null),
+		);
+		const remaining = ids.filter((id) => !handled.has(id)).length;
+
 		await this.state.settle(row.id, {
-			cursor:
-				remaining > 0
-					? startHistoryId
-					: (history.data.historyId ?? startHistoryId),
+			cursor,
 			status: GoogleSyncStatus.RUNNING,
 		});
 
@@ -204,34 +214,43 @@ export class GmailSyncService {
 		mailbox: string,
 		ids: readonly string[],
 		deadline: SyncDeadline,
-	): Promise<{ written: number; remaining: number }> {
-		if (ids.length === 0) return { written: 0, remaining: 0 };
+	): Promise<{ written: number; handled: Set<string> }> {
+		const handled = new Set<string>();
+		if (ids.length === 0) return { written: 0, handled };
 
 		const alreadyHave = await this.db.emailMessage.findMany({
 			where: { gmailMessageId: { in: [...ids] } },
 			select: { gmailMessageId: true },
 		});
-		const seen = new Set(
-			alreadyHave.map((existing) => existing.gmailMessageId),
-		);
+		for (const existing of alreadyHave) {
+			if (existing.gmailMessageId) handled.add(existing.gmailMessageId);
+		}
 
-		const pending = ids.filter((id) => !seen.has(id));
-		const batch = pending.slice(0, MAX_MESSAGES_PER_TICK);
+		const batch = ids
+			.filter((id) => !handled.has(id))
+			.slice(0, MAX_MESSAGES_PER_TICK);
 
-		if (batch.length === 0) return { written: 0, remaining: 0 };
+		if (batch.length === 0) return { written: 0, handled };
 
 		const context: MatchContext = await this.threads.context();
 
 		let written = 0;
-		let consumed = 0;
 
 		for (const id of batch) {
 			if (deadline.expired()) break;
 
-			consumed += 1;
-
 			const message = await this.gmail.getMessage(accessToken, id);
-			if (message.outcome !== "ok") continue;
+			if (message.outcome !== "ok") {
+				// Deleted or unreadable for good: move past it. Rate limits and
+				// transient errors: keep it, so the next tick tries again.
+				const permanent =
+					message.outcome === "cursor-invalid" ||
+					(message.outcome === "failed" && !message.retryable);
+				if (permanent) handled.add(id);
+				continue;
+			}
+
+			handled.add(id);
 
 			const parsed = this.parse(message.data);
 			if (!parsed) continue;
@@ -245,7 +264,25 @@ export class GmailSyncService {
 			if (stored) written += 1;
 		}
 
-		return { written, remaining: pending.length - consumed };
+		return { written, handled };
+	}
+
+	private advance(
+		startHistoryId: string,
+		entries: readonly { id: string | null; messageIds: readonly string[] }[],
+		handled: ReadonlySet<string>,
+		pageEnd: string | null,
+	): string {
+		let cursor = startHistoryId;
+
+		for (const entry of entries) {
+			if (!entry.messageIds.every((id) => handled.has(id))) return cursor;
+			if (entry.id) cursor = entry.id;
+		}
+
+		// Whole page handled. Jump to the mailbox head only when this was the
+		// last page; otherwise the next tick reads the following page.
+		return pageEnd ?? cursor;
 	}
 
 	private parse(message: GmailMessage): IncomingMessage | null {
