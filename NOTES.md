@@ -353,3 +353,10 @@
 - Sygnał: nocny przegląd infry pyta `mailboxSync` o wiersze z `lastSyncedAt` starszym niż 24 h i zgłasza P1
   (`~/.claude/headless-jobs/infra-przeglad/prompt.md`, sekcja B punkt 4).
 
+
+## 2026-12-19 - hook Stop i REVIEW.md
+
+- `workshift/check.sh`: check-types, lint, lint:slop i testy (bez lokalnego Postgresa tylko app, db, env, validation; resztę robi CI).
+- `workshift/stop-check.py`: hook Stop podpinany w `~/.claude/settings.json`, bo sesje CRM startują w `~/Projekty`, a nie tutaj.
+  Działa tylko, gdy sesja edytowała kod CRM. Trzy próby, potem przepuszcza z ostrzeżeniem. Wyłącznik: `touch ~/.claude/state/crm-check-off`.
+- `REVIEW.md`: definicja porażki i limit 5 nitów. `/code-review` czyta go z `origin/workshift`, więc działa dopiero po pushu.
