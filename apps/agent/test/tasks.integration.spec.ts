@@ -22,7 +22,12 @@ beforeEach(clear);
 afterEach(clear);
 
 async function queue(
-	overrides: { priority?: number; dueAt?: Date; contactId?: string } = {},
+	overrides: {
+		priority?: number;
+		dueAt?: Date;
+		contactId?: string;
+		attempts?: number;
+	} = {},
 ) {
 	return db.agentTask.create({
 		data: {
@@ -32,9 +37,35 @@ async function queue(
 			priority: overrides.priority ?? 0,
 			budget: 4,
 			contactId: overrides.contactId ?? null,
+			attempts: overrides.attempts ?? 0,
 		},
 		select: { id: true },
 	});
+}
+
+async function oldestFirst(count: number, attempts = 0) {
+	const ids: string[] = [];
+	for (let row = 0; row < count; row++) {
+		const dueAt = new Date(Date.now() - (count - row) * 60_000);
+		ids.push((await queue({ dueAt, attempts })).id);
+	}
+	return ids;
+}
+
+async function pretendTableIsTiny() {
+	await db.$executeRaw`
+		UPDATE pg_class
+		SET reltuples = 1,
+			relpages = GREATEST(
+				1,
+				pg_relation_size(oid) / current_setting('block_size')::int
+			)
+		WHERE oid = '"agentTask"'::regclass
+	`;
+}
+
+async function restoreTableStats() {
+	await db.$executeRaw`ANALYZE "agentTask"`;
 }
 
 async function expire(taskId: string) {
@@ -129,6 +160,23 @@ describe("claimDue", () => {
 		expect((await claimDue(10, RESEARCH))[0]?.attempts).toBe(2);
 	});
 
+	it("claims no more rows than the limit when the planner rescans the subquery", async () => {
+		const mine = await oldestFirst(3);
+		await pretendTableIsTiny();
+
+		try {
+			const claimed = await claimDue(2, RESEARCH);
+			expect(claimed.length).toBeLessThanOrEqual(2);
+
+			const leased = await db.agentTask.count({
+				where: { id: { in: mine }, leasedUntil: { not: null } },
+			});
+			expect(leased).toBe(claimed.length);
+		} finally {
+			await restoreTableStats();
+		}
+	});
+
 	it("stops claiming once the work is finished", async () => {
 		const task = await queue();
 		await claimDue(10, RESEARCH);
@@ -197,6 +245,23 @@ describe("retireExhausted", () => {
 			where: { id: { in: mine }, finishedAt: null },
 		});
 		expect(open).toBe(0);
+	});
+
+	it("retires no more rows than the limit when the planner rescans the subquery", async () => {
+		const mine = await oldestFirst(3, MAX_ATTEMPTS);
+		await pretendTableIsTiny();
+
+		try {
+			const retired = await retireExhausted(2);
+			expect(retired.length).toBeLessThanOrEqual(2);
+
+			const finished = await db.agentTask.count({
+				where: { id: { in: mine }, finishedAt: { not: null } },
+			});
+			expect(finished).toBe(retired.length);
+		} finally {
+			await restoreTableStats();
+		}
 	});
 });
 
