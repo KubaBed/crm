@@ -41,6 +41,7 @@ export type CrmCache = {
 	sso(options?: Options): Promise<void>;
 	apiKeys(options?: Options): Promise<void>;
 	tracking(options?: Options): Promise<void>;
+	publications(options?: Options): Promise<void>;
 	everything(): Promise<void>;
 };
 
@@ -321,6 +322,16 @@ export function useCrmCache(): CrmCache {
 			run(
 				[trpc.tracking.settings.queryKey()],
 				[trpc.tracking.sources.queryKey()],
+				options,
+			),
+
+		publications: (options) =>
+			run(
+				[trpc.publications.board.pathKey(), trpc.publications.topic.pathKey()],
+				[
+					trpc.publications.rhythm.queryKey(),
+					trpc.publications.reviewCount.queryKey(),
+				],
 				options,
 			),
 

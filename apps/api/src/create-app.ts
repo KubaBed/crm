@@ -18,6 +18,8 @@ import { ContextLogger } from "./logging/context-logger";
 import { REST_BRIDGE_PATH } from "./trpc/openapi";
 import { createBaseTrpcContext } from "./trpc/trpc.context";
 
+const REST_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
+
 export async function createApp(): Promise<NestExpressApplication> {
 	const app = await NestFactory.create<NestExpressApplication>(
 		AppModule,
@@ -110,6 +112,7 @@ export async function createApp(): Promise<NestExpressApplication> {
 	restBridge = createOpenApiExpressMiddleware({
 		router: appRouter,
 		createContext: ({ req }) => createBaseTrpcContext(req),
+		maxBodySize: REST_BODY_LIMIT_BYTES,
 	});
 
 	return app;

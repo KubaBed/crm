@@ -14,6 +14,7 @@ export type Section =
 	| "/contacts"
 	| "/deals"
 	| "/tasks"
+	| "/publications"
 	| "/settings";
 
 export function usePrefetchSection(): (section: string) => void {
@@ -48,6 +49,11 @@ export function usePrefetchSection(): (section: string) => void {
 							window: "all",
 							limit: TASKS.listLimit,
 						}),
+					);
+					return;
+				case "/publications":
+					void queryClient.prefetchQuery(
+						trpc.publications.reviewCount.queryOptions(),
 					);
 					return;
 				case "/deals":

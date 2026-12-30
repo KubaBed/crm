@@ -1583,3 +1583,141 @@ model Apikey {
   @@index([key])
   @@map("apikey")
 }
+
+enum PublicationChannel {
+  BLOG
+  FACEBOOK
+  INSTAGRAM
+  STORY
+  LINKEDIN
+}
+
+enum PublicationStatus {
+  IDEA
+  DRAFT
+  REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  EXPIRED
+}
+
+enum PublicationActor {
+  PERSON
+  ASSISTANT
+}
+
+enum PublicationEventKind {
+  CREATED
+  TEXT_CHANGED
+  MEDIA_CHANGED
+  DATE_CHANGED
+  SUBMITTED
+  SENT_BACK
+  APPROVED
+  APPROVAL_WITHDRAWN
+  MOVED_TO_DRAFT
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+  RESTORED
+}
+
+model PublicationTopic {
+  id    String @id @default(cuid())
+  slug  String @unique
+  title String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  publications Publication[]
+
+  @@map("publicationTopic")
+}
+
+model Publication {
+  id String @id @default(cuid())
+
+  topicId String
+  topic   PublicationTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  channel PublicationChannel
+  status  PublicationStatus  @default(DRAFT)
+
+  plannedAt DateTime?
+  text      String    @default("")
+  link      String?
+  video     Boolean   @default(false)
+
+  imageId String?
+  image   PublicationImage? @relation(fields: [imageId], references: [id], onDelete: Restrict)
+
+  revision         Int  @default(1)
+  approvedRevision Int?
+
+  externalId String?
+  syncedAt   DateTime?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  comments PublicationComment[]
+  events   PublicationEvent[]
+
+  @@unique([topicId, channel])
+  @@index([plannedAt])
+  @@index([status])
+  @@map("publication")
+}
+
+model PublicationComment {
+  id String @id @default(cuid())
+
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  actor      PublicationActor
+  authorName String
+  body       String
+  quote      String?
+  resolvedAt DateTime?
+  createdAt  DateTime         @default(now())
+
+  @@index([publicationId, createdAt])
+  @@map("publicationComment")
+}
+
+model PublicationEvent {
+  id String @id @default(cuid())
+
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  kind       PublicationEventKind
+  actor      PublicationActor
+  authorName String
+
+  previousText String?
+  fromDate     DateTime?
+  toDate       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([publicationId, createdAt])
+  @@map("publicationEvent")
+}
+
+model PublicationImage {
+  id        String @id @default(cuid())
+  hash      String @unique
+  mediaType String
+  size      Int
+  content   Bytes
+
+  createdAt DateTime @default(now())
+
+  publications Publication[]
+
+  @@map("publicationImage")
+}

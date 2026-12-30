@@ -30,6 +30,12 @@ export const SEARCH_PARAM = {
 	deals: {
 		view: "view",
 	},
+	publications: {
+		layout: "layout",
+		topic: "topic",
+		channel: "channel",
+		from: "from",
+	},
 } as const;
 
 export const RESERVED_SEARCH_PARAM_KEYS: ReadonlySet<string> = new Set(

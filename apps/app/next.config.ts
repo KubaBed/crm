@@ -1,5 +1,6 @@
 import { loadRootEnv } from "@crm/env";
 import type { NextConfig } from "next";
+import { plannerRedirects } from "./lib/planner-redirect";
 
 loadRootEnv();
 
@@ -34,6 +35,8 @@ const nextConfig: NextConfig = {
 			{ protocol: "https", hostname: "**.blob.vercel-storage.com" },
 		],
 	},
+
+	redirects: async () => plannerRedirects(process.env.APP_URL),
 
 	cacheComponents: true,
 	partialPrefetching: true,
