@@ -27,6 +27,7 @@ import { fieldListInput, fieldListOutput, fieldByKeyInput, serializedFieldOutput
 import { googleConnectionStatusOutput, setAutoCreateInput, suppressDomainInput, suppressDomainOutput, threadInput, emailThreadOutput, calendarEventInput, calendarEventOutput } from "../google/google.contracts";
 import { purgeSyncedDataOutput, revokeAccessOutput, microsoftConnectionStatusOutput, setOutlookAutoCreateInput } from "../microsoft/microsoft.contracts";
 import { dealOffersInput, dealOffersOutput } from "../offers/offers.contracts";
+import { boardInput, boardOutput, reviewCountOutput, rhythmOutput, topicInput, topicOutput, createDraftInput, topicRefOutput, addChannelsInput, updateInput, planInput, idsInput, approveInput, markPublishedInput, commentInput, resolveCommentInput, uploadImageInput, uploadImageOutput, importInput, importOutput } from "../publications/publications.contracts";
 import { savedViewListInput, savedViewListOutput, savedViewCreateInput, savedViewOutput, savedViewUpdateArgs, savedViewIdInput, savedViewDeleteOutput } from "../saved-views/saved-views.contracts";
 import { agentModelOutput, modelCatalogOutput, setAgentModelInput, researchKeyOutput, setResearchKeyInput, archiveRetentionOutput, setArchiveRetentionDaysInput } from "../settings/settings.contracts";
 import { slackStatusOutput, slackMatchesOutput, slackChannelsInput, slackChannelsOutput, slackJoinChannelInput, slackJoinChannelOutput, slackRefreshPeopleOutput, slackCreateChannelInput, slackCreateChannelOutput, slackDisconnectOutput } from "../slack/slack.contracts";
@@ -582,6 +583,82 @@ const appRouter = t.router({
       .input(dealOffersInput)
       .output(dealOffersOutput)
       .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any)
+    }),
+  publications: t.router({
+    board: publicProcedure
+      .input(boardInput)
+      .output(boardOutput)
+      .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    reviewCount: publicProcedure
+      .output(reviewCountOutput)
+      .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    rhythm: publicProcedure
+      .output(rhythmOutput)
+      .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    topic: publicProcedure
+      .input(topicInput)
+      .output(topicOutput)
+      .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    createDraft: publicProcedure
+      .input(createDraftInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    addChannels: publicProcedure
+      .input(addChannelsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    update: publicProcedure
+      .input(updateInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    plan: publicProcedure
+      .input(planInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    submit: publicProcedure
+      .input(idsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    approve: publicProcedure
+      .input(approveInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    withdraw: publicProcedure
+      .input(idsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    markPublished: publicProcedure
+      .input(markPublishedInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    toDraft: publicProcedure
+      .input(idsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    archive: publicProcedure
+      .input(idsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    restore: publicProcedure
+      .input(idsInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    comment: publicProcedure
+      .input(commentInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    resolveComment: publicProcedure
+      .input(resolveCommentInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    uploadImage: publicProcedure
+      .input(uploadImageInput)
+      .output(uploadImageOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    import: publicProcedure
+      .input(importInput)
+      .output(importOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any)
     }),
   savedViews: t.router({
     list: publicProcedure

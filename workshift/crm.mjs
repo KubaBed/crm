@@ -22,6 +22,13 @@
  *   crm.mjs offers <dealId> [--json]        oferty deala (schemat offers): status, ważność, otwarcia, PDF, zdarzenia
  *   crm.mjs addcompany "<nazwa>" [domena] [--industry "..."] [--zrodlo "Cron research"] [--sygnal "Rekrutacja AI"] [--note "..."] [--nip ..] [--pkd ..]
  *                                           firma bez deala; dedup po domenie/nazwie; źródło i sygnał = opcje pól Zrodlo i Sygnał
+ *   crm.mjs planer [stan]                   publikacje: co czeka, otwarte uwagi Kuby, najbliższe terminy
+ *   crm.mjs planer temat <topicId>          treść, uwagi i historia jednego tematu
+ *   crm.mjs planer tekst <id> <plik.txt>    nowy tekst posta z pliku (cofa akceptację)
+ *   crm.mjs planer uwaga <id> "<tekst>"     komentarz jako Claude
+ *   crm.mjs planer zalatwione <commentId>   zamyka uwagę
+ *   crm.mjs planer oddaj <id...>            szkic do akceptacji Kuby
+ *                                           (akceptacji z klucza API nie ma, robi ją tylko Kuba w CRM)
  *   crm.mjs raw <METHOD> </rest/path> ['<json body>']   ucieczka: dowolny endpoint z /openapi.json
  *   crm.mjs whoami                          sprawdza klucz (1 zapytanie o firmy)
  *
@@ -204,12 +211,81 @@ const commands = {
     for (const e of r.events) console.log(`  ${fmtStamp(e.occurredAt)}  ${OFFER_EVENT_LABEL[e.kind] || e.kind}  ${e.slug}  ${e.country || ''}`)
   },
 
+  async planer() {
+    const [, action = 'stan', id, value] = positional
+    const run = planner[action]
+    if (!run) die(`użycie: planer <${Object.keys(planner).join('|')}>`)
+    if (action !== 'stan' && !id) die(`użycie: planer ${action} <id>`)
+    await run(id, value)
+  },
+
   async raw() {
     const [, method, path, body] = positional
     if (!method || !path) die('użycie: raw <METHOD> </path> [\'<json>\']')
     const r = await api(method.toUpperCase(), path, body ? JSON.parse(body) : undefined)
     console.log(JSON.stringify(r, null, 2))
   },
+}
+
+const PUBLICATION_STATUS = { IDEA: 'pomysł', DRAFT: 'szkic', REVIEW: 'czeka na Kubę', APPROVED: 'zaakceptowane', SCHEDULED: 'zaplanowane', PUBLISHED: 'opublikowane', EXPIRED: 'przeterminowane' }
+const publicationWhen = (p) => (p.day ? `${p.day}${p.time ? ` ${p.time}` : ''}` : 'bez terminu')
+const publicationLine = (p) => `  ${p.id}  ${publicationWhen(p)}  ${p.channel}  ${PUBLICATION_STATUS[p.status]}${p.openComments ? `  [otwarte uwagi: ${p.openComments}]` : ''}`
+
+const planner = {
+  async stan() {
+    const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+    const board = await api('GET', `/publications/board?from=${day(-1)}&to=${day(180)}`)
+    if (json) return console.log(JSON.stringify(board, null, 2))
+    const items = [...new Map([...board.planned, ...board.queue].map((p) => [p.id, p])).values()].filter((p) => p.status !== 'EXPIRED')
+    const topics = Map.groupBy(items, (p) => p.topicId)
+    for (const [topicId, group] of topics) {
+      console.log(`${group[0].title}  (temat ${topicId})`)
+      for (const p of group) console.log(publicationLine(p))
+    }
+    if (!items.length) console.log('(brak)')
+  },
+
+  async temat(id) {
+    const topic = await api('GET', `/publications/topics/${id}`)
+    if (json) return console.log(JSON.stringify(topic, null, 2))
+    console.log(topic.title)
+    for (const p of topic.publications) {
+      console.log(`\n${publicationLine(p)}${p.link ? `\n  link: ${p.link}` : ''}\n${p.text || '(brak tekstu)'}`)
+      for (const c of p.comments) console.log(`  - ${c.resolved ? '[załatwione] ' : ''}${c.authorName}, ${fmtStamp(c.createdAt)} (${c.id})${c.quote ? `: „${c.quote}”` : ''}: ${c.body}`)
+    }
+  },
+
+  async tekst(id, file) {
+    if (!file) die('użycie: planer tekst <id> <plik.txt>')
+    const current = await findPublication(id)
+    const { readFileSync } = await import('node:fs')
+    await api('PATCH', `/publications/${id}`, { revision: current.revision, text: readFileSync(file, 'utf8').trim() })
+    console.log(`zapisane: ${id}`)
+  },
+
+  async uwaga(id, body) {
+    if (!body) die('użycie: planer uwaga <id> "<tekst>"')
+    await api('POST', `/publications/${id}/comments`, { body })
+    console.log(`dodane: ${id}`)
+  },
+
+  async zalatwione(id) {
+    await api('PATCH', `/publications/comments/${id}`, { resolved: true })
+    console.log(`załatwione: ${id}`)
+  },
+
+  async oddaj() {
+    const ids = positional.slice(2)
+    await api('POST', '/publications/submit', { ids })
+    console.log(`do akceptacji: ${ids.join(', ')}`)
+  },
+}
+
+async function findPublication(id) {
+  const board = await api('GET', '/publications/board?from=2020-01-01&to=2100-01-01')
+  const found = [...board.planned, ...board.queue].find((p) => p.id === id)
+  if (!found) die(`nie ma publikacji ${id}`)
+  return found
 }
 
 async function show(resource, key) {

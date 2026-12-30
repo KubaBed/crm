@@ -37,6 +37,10 @@ export function canManageTracking(role: WorkspaceRole | null): boolean {
 	return isWorkspaceAdmin(role);
 }
 
+export function canApprovePublications(role: WorkspaceRole | null): boolean {
+	return role === "owner";
+}
+
 export async function ensureWorkspaceMembership(
 	userId: string,
 ): Promise<string | undefined> {

@@ -1,12 +1,14 @@
 "use client";
 
 import Building from "@carbon/icons-react/es/Building";
+import Bullhorn from "@carbon/icons-react/es/Bullhorn";
 import Close from "@carbon/icons-react/es/Close";
 import Dashboard from "@carbon/icons-react/es/Dashboard";
 import Partnership from "@carbon/icons-react/es/Partnership";
 import Settings from "@carbon/icons-react/es/Settings";
 import Task from "@carbon/icons-react/es/Task";
 import UserMultiple from "@carbon/icons-react/es/UserMultiple";
+import { Badge } from "@crm/ui/components/badge";
 import { Button } from "@crm/ui/components/button";
 import type { CarbonIcon } from "@crm/ui/components/icon";
 import { Icon } from "@crm/ui/components/icon";
@@ -23,12 +25,14 @@ import {
 	TooltipTrigger,
 } from "@crm/ui/components/tooltip";
 import { cn } from "@crm/ui/lib/utils";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 import { AgentBuilderSidebar } from "@/components/agent-builder/agent-builder-sidebar";
 import { usePrefetchSection } from "@/components/crm/section-prefetch";
 import { useMobileNav } from "@/components/mobile-nav";
+import { useTRPC } from "@/lib/trpc/client";
 import { useWorkspaceUrl } from "@/lib/use-workspace-url";
 
 type RailItem = {
@@ -38,7 +42,10 @@ type RailItem = {
 	iconClassName?: string;
 	match: "exact" | "prefix";
 	related?: string[];
+	waiting?: number;
 };
+
+const REVIEW_COUNT_STALE_MS = 60_000;
 
 const ITEMS: RailItem[] = [
 	{ title: "Pulpit", href: "/", icon: Dashboard, match: "exact" },
@@ -57,6 +64,12 @@ const ITEMS: RailItem[] = [
 		title: "Kontakty",
 		href: "/contacts",
 		icon: UserMultiple,
+		match: "prefix",
+	},
+	{
+		title: "Publikacje",
+		href: "/publications",
+		icon: Bullhorn,
 		match: "prefix",
 	},
 	{ title: "Ustawienia", href: "/settings", icon: Settings, match: "prefix" },
@@ -87,7 +100,7 @@ function RailLink({
 					variant="ghost"
 					size="icon"
 					className={cn(
-						"text-muted-foreground",
+						"relative text-muted-foreground",
 						active &&
 							"bg-muted text-foreground hover:bg-muted hover:text-foreground",
 					)}
@@ -102,6 +115,12 @@ function RailLink({
 					>
 						<Icon icon={item.icon} className={item.iconClassName} />
 						<span className="sr-only">{item.title}</span>
+						{item.waiting ? (
+							<Badge className="absolute -top-1 -right-1.5 h-4 min-w-4 px-1 tabular-nums">
+								<span className="sr-only">Czeka na Ciebie:</span>
+								{item.waiting}
+							</Badge>
+						) : null}
 					</Link>
 				</Button>
 			</TooltipTrigger>
@@ -144,6 +163,12 @@ function MobileRailLink({
 			>
 				<Icon icon={item.icon} className={item.iconClassName} />
 				<span>{item.title}</span>
+				{item.waiting ? (
+					<Badge className="ml-auto tabular-nums">
+						<span className="sr-only">Czeka na Ciebie:</span>
+						{item.waiting}
+					</Badge>
+				) : null}
 			</Link>
 		</Button>
 	);
@@ -214,16 +239,24 @@ export function AppIconRail() {
 	const workspaceUrl = useWorkspaceUrl();
 	const { open, setOpen } = useMobileNav();
 	const prefetchSection = usePrefetchSection();
+	const trpc = useTRPC();
+	const review = useQuery(
+		trpc.publications.reviewCount.queryOptions(undefined, {
+			staleTime: REVIEW_COUNT_STALE_MS,
+		}),
+	);
+	const waiting = review.data?.count;
 
 	const items = useMemo(
 		() =>
 			ITEMS.map((item) => ({
 				...item,
 				section: item.href,
+				waiting: item.href === "/publications" ? waiting : undefined,
 				href: workspaceUrl(item.href),
 				related: item.related?.map((path) => workspaceUrl(path)),
 			})),
-		[workspaceUrl],
+		[workspaceUrl, waiting],
 	);
 	const inChat = items.some(
 		(item) => item.title === "Chat" && isActive(item, pathname),
