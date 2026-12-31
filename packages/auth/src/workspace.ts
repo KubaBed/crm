@@ -59,3 +59,10 @@ export function isWorkspaceEmail(email: string | null | undefined): boolean {
 		(domain) => host === domain || host.endsWith(`.${domain}`),
 	);
 }
+
+export function allowedSession<T extends { user: { email: string } }>(
+	session: T | null | undefined,
+): T | null {
+	if (!session) return null;
+	return isWorkspaceEmail(session.user.email) ? session : null;
+}

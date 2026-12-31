@@ -1,4 +1,5 @@
 import { auth, needsMailboxGrant, type Session } from "@crm/auth";
+import { allowedSession } from "@crm/auth/workspace";
 import { db } from "@crm/db";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -6,7 +7,7 @@ import { cache } from "react";
 
 export const getSession = cache(
 	async (): Promise<Session | null> =>
-		auth.api.getSession({ headers: await headers() }),
+		allowedSession(await auth.api.getSession({ headers: await headers() })),
 );
 
 export async function requireSession(): Promise<Session> {

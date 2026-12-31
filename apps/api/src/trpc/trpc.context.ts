@@ -1,4 +1,5 @@
 import { auth } from "@crm/auth";
+import { allowedSession } from "@crm/auth/workspace";
 import { Injectable } from "@nestjs/common";
 import { fromNodeHeaders } from "better-auth/node";
 import type { Request } from "express";
@@ -8,11 +9,13 @@ import type { BaseTrpcContext } from "./context.types";
 export async function createBaseTrpcContext(
 	req: Request | undefined,
 ): Promise<BaseTrpcContext> {
-	const session = req
-		? await auth.api
-				.getSession({ headers: fromNodeHeaders(req.headers) })
-				.catch(() => null)
-		: null;
+	const session = allowedSession(
+		req
+			? await auth.api
+					.getSession({ headers: fromNodeHeaders(req.headers) })
+					.catch(() => null)
+			: null,
+	);
 	return { req, session };
 }
 

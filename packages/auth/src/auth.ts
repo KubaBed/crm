@@ -13,7 +13,6 @@ import { env } from "./env";
 import { ensureWorkspaceMembership } from "./organization";
 import {
 	GOOGLE_PROVIDER_ID,
-	MICROSOFT_PROVIDER_ID,
 	MICROSOFT_SYNC_SCOPES,
 	SLACK_PROVIDER_ID,
 	SYNC_SCOPES,
@@ -87,7 +86,7 @@ export const auth = betterAuth({
 	account: {
 		accountLinking: {
 			enabled: true,
-			trustedProviders: [GOOGLE_PROVIDER_ID, MICROSOFT_PROVIDER_ID],
+			trustedProviders: [GOOGLE_PROVIDER_ID],
 		},
 	},
 
@@ -285,6 +284,18 @@ export const auth = betterAuth({
 		session: {
 			create: {
 				before: async (session) => {
+					const owner = await db.user.findUnique({
+						where: { id: session.userId },
+						select: { email: true },
+					});
+
+					if (!isWorkspaceEmail(owner?.email)) {
+						throw new APIError("FORBIDDEN", {
+							message:
+								"This CRM is private. That address is not on the allow-list.",
+						});
+					}
+
 					const workspaceId = await ensureWorkspaceMembership(session.userId);
 
 					return {
