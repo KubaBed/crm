@@ -1,6 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { type ArgumentsHost, Logger, NotFoundException } from "@nestjs/common";
 import type { NextFunction, Request, Response } from "express";
+import { AllExceptionsFilter } from "../src/logging/all-exceptions.filter";
 import { ContextLogger } from "../src/logging/context-logger";
+import { loggablePath } from "../src/logging/loggable-path";
 import {
 	getRequestContext,
 	runInRequestContext,
@@ -174,5 +177,85 @@ describe("RequestLoggerMiddleware", () => {
 
 		expect(requestId).not.toContain("\n");
 		expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+	});
+});
+
+const DELIVERY_URL = "/api/publications/files/tok_5f1c9a/image?download=1";
+const REDACTED_URL = "/api/publications/files/[redacted]/image?download=1";
+
+describe("delivery file tokens stay out of the logs", () => {
+	it("redacts the token and keeps the rest of the address", () => {
+		expect(loggablePath(DELIVERY_URL)).toBe(REDACTED_URL);
+		expect(loggablePath("/publications/files/tok_5f1c9a/video")).toBe(
+			"/publications/files/[redacted]/video",
+		);
+	});
+
+	it("leaves every other address as it is", () => {
+		for (const url of [
+			"/api/publications/images/abc",
+			"/api/trpc/publications.list?input=%7B%7D",
+			"/health",
+		]) {
+			expect(loggablePath(url)).toBe(url);
+		}
+	});
+
+	it("gives the request log a redacted path", () => {
+		const middleware = new RequestLoggerMiddleware();
+		let path: string | undefined;
+
+		const request = {
+			method: "GET",
+			originalUrl: DELIVERY_URL,
+			path: "/api/publications/files/tok_5f1c9a/image",
+			ip: "127.0.0.1",
+			get: () => undefined,
+		} as unknown as Request;
+
+		const response = {
+			statusCode: 200,
+			setHeader: () => undefined,
+			on: () => response,
+		} as unknown as Response;
+
+		middleware.use(request, response, (() => {
+			path = getRequestContext()?.path;
+		}) as NextFunction);
+
+		expect(path).toBe(REDACTED_URL);
+	});
+
+	it("gives the exception log a redacted path", () => {
+		const spy = spyOn(Logger.prototype, "debug").mockImplementation(
+			() => undefined,
+		);
+		let logged: unknown[][] = [];
+
+		const response = {
+			headersSent: false,
+			status: () => response,
+			json: () => response,
+		};
+		const host = {
+			getType: () => "http",
+			switchToHttp: () => ({
+				getRequest: () => ({ method: "GET", originalUrl: DELIVERY_URL }),
+				getResponse: () => response,
+			}),
+		} as unknown as ArgumentsHost;
+
+		try {
+			new AllExceptionsFilter().catch(new NotFoundException(), host);
+			logged = [...spy.mock.calls];
+		} finally {
+			spy.mockRestore();
+		}
+
+		expect(logged).toHaveLength(1);
+		expect(logged[0]?.[0]).toMatchObject({
+			path: REDACTED_URL,
+			statusCode: 404,
+		});
 	});
 });

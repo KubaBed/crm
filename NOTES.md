@@ -381,7 +381,11 @@
   `organizations` i `consumers` zatrzymują start. Microsoft zniknął z `trustedProviders`. Na produkcji Microsoft
   pozostaje wyłączony, więc nic się nie zmienia w działaniu.
 - Lista `ALLOWED_SIGN_IN`: adres spoza listy nie dostaje nowej sesji, a istniejąca sesja i klucz API przestają działać
-  w tRPC, moście REST i aplikacji. Pozostałość: kontrolery `auth` (`/me`) i załączników rozmów biorą sesję wprost
-  z biblioteki i tej kontroli nie mają.
+  w tRPC, moście REST i aplikacji. Kontrolery ze strażnikiem biblioteki (`/auth/me`, załączniki rozmów, obrazy
+  publikacji) dostają tę samą kontrolę w jednym miejscu: `withSignInAllowList` w `apps/api/src/auth/allow-listed-auth.ts`,
+  podpięte w `app.module.ts`. Poza zasięgiem zostają endpointy samego better-auth pod `/api/auth/*`: przy zmianie listy
+  trzeba usunąć sesje i klucze API osób, które z niej wypadły.
+- Logi: token w adresie `/api/publications/files/<token>/<kind>` jest zastępowany przez `[redacted]` w logu żądań
+  i w logu wyjątków (`apps/api/src/logging/loggable-path.ts`). Nowa trasa z sekretem w ścieżce wymaga dopisania tam wzorca.
 - Z repo wyszły nazwy firm z notatki z 09.09 i skompilowany plik Pythona. Notatki z nazwami klientów i leadów idą
   do vaulta, nie tutaj (repo jest publiczne).
