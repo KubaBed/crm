@@ -17,13 +17,23 @@ import { InjectDatabase } from "../database/database.constants";
 import type { Author } from "./publication-author";
 import { addDays, fromZoned, mondayOf, toZoned } from "./publication-days";
 import {
+	BUSY_STATES,
+	freshDelivery,
+	heldDelivery,
+	isDelivered,
+	LATE_MESSAGE,
+	lateBefore,
+	linkLine,
+} from "./publication-delivery";
+import { DELIVERY, MEDIA } from "./publication-delivery-config";
+import {
 	type AddChannelsInput,
 	type ApproveInput,
 	type Board,
 	type BoardInput,
 	type CommentInput,
 	type CreateDraftInput,
-	MAX_IMAGE_BYTES,
+	type DeliveryView,
 	type PlanInput,
 	type PublicationCard,
 	type PublicationDetail,
@@ -32,6 +42,7 @@ import {
 	type UpdateInput,
 	type UploadImageInput,
 } from "./publications.contracts";
+import { PublicationsDeliveryService } from "./publications-delivery.service";
 
 const DEFAULT_TIME = "10:00";
 const RHYTHM_WEEKS_BACK = 24;
@@ -40,11 +51,13 @@ const OPEN_STATUSES: PublicationStatus[] = ["IDEA", "DRAFT", "REVIEW"];
 
 const cardInclude = {
 	topic: { select: { title: true } },
+	delivery: true,
 	_count: { select: { comments: { where: { resolvedAt: null } } } },
 } satisfies Prisma.PublicationInclude;
 
 const detailInclude = {
 	...cardInclude,
+	image: { select: { mediaType: true } },
 	comments: { orderBy: { createdAt: "asc" } },
 	events: { orderBy: { createdAt: "asc" } },
 } satisfies Prisma.PublicationInclude;
@@ -53,11 +66,38 @@ type CardRow = Prisma.PublicationGetPayload<{ include: typeof cardInclude }>;
 type DetailRow = Prisma.PublicationGetPayload<{
 	include: typeof detailInclude;
 }>;
-type PublicationRow = Prisma.PublicationGetPayload<object>;
+const rowInclude = {
+	delivery: true,
+	image: { select: { mediaType: true } },
+} satisfies Prisma.PublicationInclude;
+
+type PublicationRow = Prisma.PublicationGetPayload<{
+	include: typeof rowInclude;
+}>;
+type DeliveryRow = NonNullable<PublicationRow["delivery"]>;
+
+const CAPTION_LIMIT = DELIVERY.captionLimit.toLocaleString("pl-PL", {
+	useGrouping: "always",
+});
+
+const failedWhere = (): Prisma.PublicationWhereInput => ({
+	archivedAt: null,
+	status: "APPROVED",
+	OR: [
+		{ delivery: { is: { state: "FAILED" } } },
+		{
+			plannedAt: { lt: lateBefore() },
+			delivery: { is: { state: { in: ["WAITING", "PREPARING", "READY"] } } },
+		},
+	],
+});
 
 @Injectable()
 export class PublicationsService {
-	constructor(@InjectDatabase() private readonly db: Db) {}
+	constructor(
+		@InjectDatabase() private readonly db: Db,
+		private readonly delivery: PublicationsDeliveryService,
+	) {}
 
 	async board({ from, to }: BoardInput): Promise<Board> {
 		const [planned, queue, synced] = await Promise.all([
@@ -82,6 +122,7 @@ export class PublicationsService {
 							plannedAt: null,
 							status: { in: ["IDEA", "DRAFT", "APPROVED"] },
 						},
+						failedWhere(),
 					],
 				},
 				include: cardInclude,
@@ -94,19 +135,24 @@ export class PublicationsService {
 			this.db.publication.aggregate({ _max: { syncedAt: true } }),
 		]);
 
+		const publishes = this.delivery.enabled;
 		return {
 			today: today(),
 			syncedAt: synced._max.syncedAt?.toISOString() ?? null,
-			planned: planned.map(serializeCard),
-			queue: queue.map(serializeCard),
+			publishes,
+			planned: planned.map((row) => serializeCard(row, publishes)),
+			queue: queue.map((row) => serializeCard(row, publishes)),
 		};
 	}
 
-	async reviewCount(): Promise<{ count: number }> {
-		const rows = await this.db.publication.findMany({
-			where: { archivedAt: null, status: "REVIEW" },
-			select: { topicId: true, plannedAt: true, channel: true },
-		});
+	async reviewCount(): Promise<{ count: number; failed: number }> {
+		const [rows, failed] = await Promise.all([
+			this.db.publication.findMany({
+				where: { archivedAt: null, status: "REVIEW" },
+				select: { topicId: true, plannedAt: true, channel: true },
+			}),
+			this.db.publication.count({ where: failedWhere() }),
+		]);
 		const decisions = new Set(
 			rows.map((row) =>
 				[
@@ -117,7 +163,7 @@ export class PublicationsService {
 			),
 		);
 
-		return { count: decisions.size };
+		return { count: decisions.size, failed };
 	}
 
 	async rhythm(): Promise<Rhythm> {
@@ -226,7 +272,11 @@ export class PublicationsService {
 			title: topic.title,
 			today: today(),
 			canApprove: await this.mayApprove(author),
-			publications: topic.publications.map(serializeDetail),
+			publishes: this.delivery.enabled,
+			publications: topic.publications.map((row) => ({
+				...serializeDetail(row, this.delivery.enabled),
+				gaps: this.gapsOf(row),
+			})),
 		};
 	}
 
@@ -326,15 +376,13 @@ export class PublicationsService {
 			const mediaChanged =
 				(input.link !== undefined && input.link !== row.link) ||
 				(input.imageId !== undefined && input.imageId !== row.imageId) ||
+				(input.videoId !== undefined && input.videoId !== row.videoId) ||
 				(input.video !== undefined && input.video !== row.video);
 			if (!textChanged && !mediaChanged) return;
 
-			if (input.imageId) {
-				const image = await tx.publicationImage.count({
-					where: { id: input.imageId },
-				});
-				if (!image) throw new BadRequestException("Nie ma takiej grafiki.");
-			}
+			await requireFile(tx, input.imageId, "image/", "Nie ma takiej grafiki.");
+			await requireFile(tx, input.videoId, "video/", "Nie ma takiego wideo.");
+			await stopDelivery(tx, row);
 
 			const events = [
 				...(textChanged
@@ -352,7 +400,9 @@ export class PublicationsService {
 					text: input.text,
 					link: input.link,
 					imageId: input.imageId,
-					video: input.video,
+					videoId: input.videoId,
+					video:
+						input.videoId === undefined ? input.video : input.videoId !== null,
 					revision: { increment: 1 },
 					status: row.status === "APPROVED" ? "REVIEW" : row.status,
 					approvedRevision:
@@ -391,6 +441,9 @@ export class PublicationsService {
 						)
 					: null;
 				if (plannedAt?.getTime() === row.plannedAt?.getTime()) continue;
+				const held =
+					row.delivery?.uncertain && (!plannedAt || row.status !== "APPROVED");
+				const next = held ? heldDelivery : freshDelivery;
 
 				await tx.publication.update({
 					where: { id: row.id },
@@ -407,6 +460,9 @@ export class PublicationsService {
 								toDate: plannedAt,
 							},
 						},
+						delivery: row.delivery
+							? { update: next(row.revision + 1) }
+							: undefined,
 					},
 				});
 			}
@@ -443,11 +499,17 @@ export class PublicationsService {
 					"Tej publikacji nie można teraz zaakceptować.",
 				);
 				requireContent(row);
+				const [gap] = this.gapsOf(row);
+				if (gap) throw new BadRequestException(gap);
+				const fresh = freshDelivery(row.revision);
 				await tx.publication.update({
 					where: { id: row.id },
 					data: {
 						status: "APPROVED",
 						approvedRevision: row.revision,
+						delivery: this.sends(row)
+							? { upsert: { create: fresh, update: fresh } }
+							: undefined,
 						events: { create: eventOf("APPROVED", author) },
 					},
 				});
@@ -462,8 +524,10 @@ export class PublicationsService {
 				requireStatus(
 					row,
 					["APPROVED"],
-					"Akceptację możesz cofnąć tylko do chwili, gdy post zostanie zaplanowany.",
+					"Akceptację możesz cofnąć tylko do chwili, gdy post wyjdzie.",
 				);
+				requireIdle(row);
+				await stopDelivery(tx, row);
 				await this.transition(tx, row, "REVIEW", "APPROVAL_WITHDRAWN", author);
 			}
 		});
@@ -533,18 +597,57 @@ export class PublicationsService {
 		await this.requireApprover(author);
 		return this.change([id], async (tx, [row]) => {
 			if (!row) return;
-			if (row.channel !== "LINKEDIN") {
+			requireIdle(row);
+			const uncertain = row.delivery?.uncertain ?? false;
+			const failed = uncertain || viewDelivery(row, true)?.state === "failed";
+			const past = row.plannedAt && row.plannedAt.getTime() <= Date.now();
+			if (row.channel !== "LINKEDIN" && !failed) {
 				throw new BadRequestException(
-					"Ręcznie oznaczysz tylko post na LinkedInie.",
+					"Ręcznie oznaczysz tylko post na LinkedInie albo post ze stanem „Nie wyszło”.",
 				);
 			}
-			requireStatus(row, ["APPROVED"], "Najpierw zaakceptuj ten post.");
+			requireStatus(
+				row,
+				uncertain ? ["APPROVED", "REVIEW", "DRAFT"] : ["APPROVED"],
+				"Najpierw zaakceptuj ten post.",
+			);
 			await tx.publication.update({
 				where: { id: row.id },
 				data: {
 					status: "PUBLISHED",
-					plannedAt: new Date(),
+					plannedAt: failed && past ? undefined : new Date(),
+					delivery: failed
+						? { update: { state: "SENT", error: null, uncertain: false } }
+						: undefined,
 					events: { create: eventOf("PUBLISHED", author) },
+				},
+			});
+		});
+	}
+
+	async retry(id: string, author: Author): Promise<{ topicId: string }> {
+		await this.requireApprover(author);
+		return this.change([id], async (tx, [row]) => {
+			if (!row) return;
+			if (
+				row.status !== "APPROVED" ||
+				viewDelivery(row, true)?.state !== "failed"
+			) {
+				throw new BadRequestException(
+					"Spróbować ponownie możesz tylko wtedy, gdy post nie wyszedł.",
+				);
+			}
+			if (!this.sends(row)) {
+				throw new BadRequestException(
+					"Publikowanie jest wyłączone, więc teraz nie da się spróbować ponownie.",
+				);
+			}
+			await tx.publication.update({
+				where: { id: row.id },
+				data: {
+					plannedAt: new Date(),
+					delivery: { update: freshDelivery(row.revision) },
+					events: { create: eventOf("DELIVERY_RETRIED", author) },
 				},
 			});
 		});
@@ -597,19 +700,38 @@ export class PublicationsService {
 
 	async uploadImage(input: UploadImageInput): Promise<{ id: string }> {
 		const content = Buffer.from(input.content, "base64");
-		if (content.byteLength === 0 || content.byteLength > MAX_IMAGE_BYTES) {
+		if (content.byteLength === 0 || content.byteLength > MEDIA.imageBytes) {
 			throw new BadRequestException("Grafika może mieć najwyżej 1 MB.");
 		}
 		if (mediaTypeOf(content) !== input.mediaType) {
 			throw new BadRequestException("Plik nie jest grafiką podanego typu.");
 		}
 
+		return this.store(content, input.mediaType);
+	}
+
+	async uploadVideo(encoded: string): Promise<{ id: string }> {
+		const content = Buffer.from(encoded, "base64");
+		if (content.byteLength === 0 || content.byteLength > MEDIA.videoBytes) {
+			throw new BadRequestException("Wideo może mieć najwyżej 3 MB.");
+		}
+		if (content.subarray(4, 8).toString("latin1") !== "ftyp") {
+			throw new BadRequestException("Wideo musi być plikiem MP4.");
+		}
+
+		return this.store(content, "video/mp4");
+	}
+
+	private async store(
+		content: Buffer<ArrayBuffer>,
+		mediaType: string,
+	): Promise<{ id: string }> {
 		const hash = createHash("sha256").update(content).digest("hex");
 		return this.db.publicationImage.upsert({
 			where: { hash },
 			create: {
 				hash,
-				mediaType: input.mediaType,
+				mediaType,
 				size: content.byteLength,
 				content,
 			},
@@ -622,6 +744,37 @@ export class PublicationsService {
 		const image = await this.db.publicationImage.findUnique({ where: { id } });
 		if (!image) throw new NotFoundException("Nie ma takiej grafiki.");
 		return image;
+	}
+
+	private sends(row: Pick<PublicationRow, "channel">): boolean {
+		return this.delivery.enabled && isDelivered(row.channel);
+	}
+
+	private gapsOf(row: PublicationRow): string[] {
+		if (!this.sends(row) || !["DRAFT", "REVIEW"].includes(row.status)) {
+			return [];
+		}
+		const instagram = row.channel === "INSTAGRAM";
+		const past = row.plannedAt && row.plannedAt.getTime() <= Date.now();
+		const wrongImage = row.image && row.image.mediaType !== "image/jpeg";
+		const tooLong = instagram && row.text.length > DELIVERY.captionLimit;
+		return [
+			...(past ? ["Termin już minął, ustaw nowy."] : []),
+			...(row.video && !row.videoId ? ["Brakuje pliku wideo."] : []),
+			...(instagram && !row.imageId && !row.videoId
+				? ["Brakuje grafiki albo wideo."]
+				: []),
+			...(wrongImage
+				? [
+						"Instagram i Facebook potrzebują pliku JPG. Dodaj grafikę ponownie, a planner sam ją zamieni.",
+					]
+				: []),
+			...(tooLong
+				? [
+						`Tekst jest za długi. Instagram przyjmuje najwyżej ${CAPTION_LIMIT} znaków.`,
+					]
+				: []),
+		];
 	}
 
 	private async mayApprove(author: Author): Promise<boolean> {
@@ -656,6 +809,7 @@ export class PublicationsService {
 					id: { in: unique },
 					archivedAt: archived ? { not: null } : null,
 				},
+				include: rowInclude,
 			});
 			const [first] = rows;
 			if (!first || rows.length !== unique.length) {
@@ -707,10 +861,10 @@ export function commentOf(author: Author, body: string) {
 }
 
 export function hasContent(
-	row: Pick<PublicationRow, "channel" | "text" | "imageId">,
+	row: Pick<PublicationRow, "channel" | "text" | "imageId" | "videoId">,
 ): boolean {
 	return row.channel === "STORY"
-		? row.imageId !== null
+		? row.imageId !== null || row.videoId !== null
 		: row.text.trim().length > 0;
 }
 
@@ -731,6 +885,44 @@ function requireEditable(row: PublicationRow): void {
 			"Ten post jest już zaplanowany poza plannerem, więc tu go nie zmienisz.",
 		);
 	}
+	requireIdle(row);
+}
+
+async function stopDelivery(
+	tx: Prisma.TransactionClient,
+	{ delivery, revision }: PublicationRow,
+): Promise<void> {
+	if (!delivery) return;
+	const where = { id: delivery.id };
+	if (delivery.uncertain) {
+		await tx.publicationDelivery.update({
+			where,
+			data: heldDelivery(revision),
+		});
+		return;
+	}
+	await tx.publicationDelivery.delete({ where });
+}
+
+function requireIdle(row: PublicationRow): void {
+	if (row.delivery && BUSY_STATES.includes(row.delivery.state)) {
+		throw new ConflictException(
+			"Ten post właśnie się publikuje. Poczekaj kilka minut.",
+		);
+	}
+}
+
+async function requireFile(
+	tx: Prisma.TransactionClient,
+	id: string | null | undefined,
+	kind: string,
+	message: string,
+): Promise<void> {
+	if (!id) return;
+	const found = await tx.publicationImage.count({
+		where: { id, mediaType: { startsWith: kind } },
+	});
+	if (!found) throw new BadRequestException(message);
 }
 
 function requireStatus(
@@ -752,7 +944,9 @@ function requireRevision(row: PublicationRow, seen: number | undefined): void {
 function requireContent(row: PublicationRow): void {
 	if (!hasContent(row)) {
 		throw new BadRequestException(
-			row.channel === "STORY" ? "Brakuje grafiki do Story." : "Brakuje tekstu.",
+			row.channel === "STORY"
+				? "Brakuje grafiki albo wideo do Story."
+				: "Brakuje tekstu.",
 		);
 	}
 }
@@ -777,7 +971,32 @@ function mediaTypeOf(content: Buffer): string | null {
 	return null;
 }
 
-function serializeCard(row: CardRow): PublicationCard {
+function viewDelivery(
+	row: {
+		status: PublicationStatus;
+		plannedAt: Date | null;
+		delivery: DeliveryRow | null;
+	},
+	publishes: boolean,
+): DeliveryView | null {
+	const { delivery } = row;
+	if (!delivery) return null;
+	const { error, uncertain, note, permalink } = delivery;
+	const due = row.plannedAt !== null && row.plannedAt.getTime() <= Date.now();
+	const shared = { due, error, uncertain, note, permalink };
+
+	if (delivery.state === "SENT") return { ...shared, state: "sent" };
+	if (delivery.state === "FAILED") return { ...shared, state: "failed" };
+	if (BUSY_STATES.includes(delivery.state)) {
+		return { ...shared, state: "sending" };
+	}
+	const late = row.plannedAt !== null && row.plannedAt < lateBefore();
+	return late
+		? { ...shared, state: "failed", error: error ?? LATE_MESSAGE }
+		: { ...shared, state: publishes ? "waiting" : "paused" };
+}
+
+function serializeCard(row: CardRow, publishes: boolean): PublicationCard {
 	const planned = row.plannedAt ? toZoned(row.plannedAt) : null;
 
 	return {
@@ -790,17 +1009,24 @@ function serializeCard(row: CardRow): PublicationCard {
 		time: planned && row.channel !== "BLOG" ? planned.time : null,
 		imageId: row.imageId,
 		openComments: row._count.comments,
+		delivery: viewDelivery(row, publishes),
 		revision: row.revision,
 	};
 }
 
-function serializeDetail(row: DetailRow): PublicationDetail {
+function serializeDetail(
+	row: DetailRow,
+	publishes: boolean,
+): Omit<PublicationDetail, "gaps"> {
 	return {
-		...serializeCard(row),
+		...serializeCard(row, publishes),
 		text: row.text,
 		previousText: previousText(row),
 		link: row.link,
+		linkLine: linkLine(row.channel, row.link, row.text),
 		video: row.video,
+		videoId: row.videoId,
+		imageType: row.image?.mediaType ?? null,
 		comments: row.comments.map((comment) => ({
 			id: comment.id,
 			actor: comment.actor,

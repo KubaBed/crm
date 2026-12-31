@@ -55,6 +55,7 @@ export class PublicationsImportService {
 	): Promise<Outcome> {
 		const existing = await tx.publication.findUnique({
 			where: { topicId_channel: { topicId, channel: item.channel } },
+			include: { delivery: { select: { id: true } } },
 		});
 		const plannedAt = item.day
 			? plannedMoment(item.channel, item.day, item.time)
@@ -93,6 +94,7 @@ export class PublicationsImportService {
 		}
 
 		if (existing.archivedAt) return "skipped";
+		if (existing.delivery) return "unchanged";
 
 		const data = refresh(existing, item, content, plannedAt, author);
 		await tx.publication.update({

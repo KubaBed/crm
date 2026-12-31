@@ -177,6 +177,12 @@ kept as an alias of the first, so an existing deployment's cron does not break o
 deploy. **Crons live in `apps/api/vercel.json`** — mailboxes `*/5 * * * *`, rates
 daily. Minute-level schedules need a Pro plan; on Hobby it silently becomes daily.
 
+**`META_PAGE_ID`** and **`META_ACCESS_TOKEN`** turn on publishing from the publications
+planner. Both or nothing: with either one missing no delivery is created and the module
+only plans. They are also the off switch. Remove one and posts that were already
+approved stay in the queue, unsent. `POST /internal/publications/deliver` needs
+`CRON_SECRET` and a call every minute. **`META_GRAPH_URL`** exists for tests.
+
 Deliberate absences: **no `GOOGLE_SYNC_ENABLED`** (a switch that can disable a mandatory
 feature is only ever wrong), **no `GOOGLE_WORKSPACE_DOMAIN`** (`ALLOWED_SIGN_IN` already
 says who is internal — two sources is how a colleague becomes a lead), **no

@@ -18,7 +18,7 @@ import { ContextLogger } from "./logging/context-logger";
 import { REST_BRIDGE_PATH } from "./trpc/openapi";
 import { createBaseTrpcContext } from "./trpc/trpc.context";
 
-const REST_BODY_LIMIT_BYTES = 2 * 1024 * 1024;
+const REST_BODY_LIMIT_BYTES = 4.25 * 1024 * 1024;
 
 export async function createApp(): Promise<NestExpressApplication> {
 	const app = await NestFactory.create<NestExpressApplication>(

@@ -74,3 +74,21 @@ select cron.schedule('crm-archive-prune', '22 5 * * *', $job$
     body := '{}'::jsonb,
     timeout_milliseconds := 60000);
 $job$);
+
+select cron.schedule('crm-publications-deliver', '* * * * *', $job$
+  select net.http_post(
+    url := 'https://api.crm.workshift.pl/internal/publications/deliver',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'crm_cron_secret'),
+      'Content-Type', 'application/json'),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 65000)
+  where exists (
+    select 1
+    from "publicationDelivery" d
+    join "publication" p on p.id = d."publicationId"
+    where d.state in ('SENDING', 'CONFIRMING')
+       or (d.state in ('WAITING', 'PREPARING', 'READY')
+           and p.status = 'APPROVED'
+           and p."plannedAt" <= (now() at time zone 'utc') + interval '10 minutes'));
+$job$);

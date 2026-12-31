@@ -19,7 +19,7 @@ import {
 	shortDay,
 	WEEKDAYS,
 } from "@/lib/publications";
-import { CardFace, STATUS_TONE } from "./publication-marks";
+import { CardFace, toneOf } from "./publication-marks";
 
 export function PublicationsCalendar({
 	start,
@@ -70,9 +70,9 @@ export function PublicationsCalendar({
 								<ScheduleItem
 									key={first.id}
 									id={first.id}
-									tone={STATUS_TONE[first.status]}
+									tone={toneOf(first)}
 									selected={first.topicId === selectedTopic}
-									draggable={!isLocked(first.status)}
+									draggable={!isLocked(first)}
 									onSelect={() => onOpen(first.topicId, first.channel)}
 								>
 									<CardFace items={group} />

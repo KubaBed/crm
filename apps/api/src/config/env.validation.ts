@@ -107,6 +107,21 @@ export class EnvironmentVariables {
 
 	@IsOptional()
 	@IsString()
+	META_PAGE_ID?: string;
+
+	@IsOptional()
+	@IsString()
+	META_ACCESS_TOKEN?: string;
+
+	@IsOptional()
+	@IsUrl(
+		{ require_tld: false, require_protocol: true },
+		{ message: "META_GRAPH_URL must be a full URL with a scheme." },
+	)
+	META_GRAPH_URL?: string;
+
+	@IsOptional()
+	@IsString()
 	BLOB_READ_WRITE_TOKEN?: string;
 
 	@IsOptional()

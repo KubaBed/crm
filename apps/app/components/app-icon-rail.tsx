@@ -43,6 +43,7 @@ type RailItem = {
 	match: "exact" | "prefix";
 	related?: string[];
 	waiting?: number;
+	failed?: number;
 };
 
 const REVIEW_COUNT_STALE_MS = 60_000;
@@ -115,6 +116,15 @@ function RailLink({
 					>
 						<Icon icon={item.icon} className={item.iconClassName} />
 						<span className="sr-only">{item.title}</span>
+						{item.failed ? (
+							<Badge
+								variant="alert"
+								className="absolute -right-1.5 -bottom-1 h-4 min-w-4 px-1 tabular-nums"
+							>
+								<span className="sr-only">Nie wyszło:</span>
+								{item.failed}
+							</Badge>
+						) : null}
 						{item.waiting ? (
 							<Badge className="absolute -top-1 -right-1.5 h-4 min-w-4 px-1 tabular-nums">
 								<span className="sr-only">Czeka na Ciebie:</span>
@@ -163,11 +173,21 @@ function MobileRailLink({
 			>
 				<Icon icon={item.icon} className={item.iconClassName} />
 				<span>{item.title}</span>
-				{item.waiting ? (
-					<Badge className="ml-auto tabular-nums">
-						<span className="sr-only">Czeka na Ciebie:</span>
-						{item.waiting}
-					</Badge>
+				{item.waiting || item.failed ? (
+					<span className="ml-auto flex gap-1">
+						{item.failed ? (
+							<Badge variant="alert" className="tabular-nums">
+								<span className="sr-only">Nie wyszło:</span>
+								{item.failed}
+							</Badge>
+						) : null}
+						{item.waiting ? (
+							<Badge className="tabular-nums">
+								<span className="sr-only">Czeka na Ciebie:</span>
+								{item.waiting}
+							</Badge>
+						) : null}
+					</span>
 				) : null}
 			</Link>
 		</Button>
@@ -246,6 +266,7 @@ export function AppIconRail() {
 		}),
 	);
 	const waiting = review.data?.count;
+	const failed = review.data?.failed;
 
 	const items = useMemo(
 		() =>
@@ -253,10 +274,11 @@ export function AppIconRail() {
 				...item,
 				section: item.href,
 				waiting: item.href === "/publications" ? waiting : undefined,
+				failed: item.href === "/publications" ? failed : undefined,
 				href: workspaceUrl(item.href),
 				related: item.related?.map((path) => workspaceUrl(path)),
 			})),
-		[workspaceUrl, waiting],
+		[workspaceUrl, waiting, failed],
 	);
 	const inChat = items.some(
 		(item) => item.title === "Chat" && isActive(item, pathname),

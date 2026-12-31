@@ -29,7 +29,7 @@ const CHANNEL_SHORT = {
 	INSTAGRAM: "IG",
 } satisfies Record<Channel, string>;
 
-export const STATUS_LABEL = {
+const STATUS_LABEL = {
 	IDEA: "Pomysł",
 	DRAFT: "Szkic",
 	REVIEW: "Czeka na Ciebie",
@@ -38,6 +38,33 @@ export const STATUS_LABEL = {
 	PUBLISHED: "Opublikowane",
 	EXPIRED: "Przeterminowane",
 } satisfies Record<Status, string>;
+
+export type Look = Status | "QUEUED" | "SENDING" | "FAILED";
+
+export const LOOK_LABEL = {
+	...STATUS_LABEL,
+	QUEUED: "Zaplanowane",
+	SENDING: "Publikuje się",
+	FAILED: "Nie wyszło",
+} satisfies Record<Look, string>;
+
+export function lookOf(item: PublicationCard): Look {
+	if (item.status !== "APPROVED" || !item.delivery) return item.status;
+	switch (item.delivery.state) {
+		case "failed":
+			return "FAILED";
+		case "sending":
+			return "SENDING";
+		case "waiting":
+			return item.day ? "QUEUED" : "APPROVED";
+		default:
+			return "APPROVED";
+	}
+}
+
+export function goesOutAlone(channel: Channel): boolean {
+	return channel !== "BLOG" && channel !== "LINKEDIN";
+}
 
 export const DEFAULT_TIME = "10:00";
 
@@ -122,9 +149,8 @@ export function channelNames(
 }
 
 function groupKey(item: PublicationCard): string {
-	const kind =
-		item.channel === "BLOG" || item.channel === "LINKEDIN" ? item.channel : "";
-	return [item.topicId, item.status, item.day, item.time, kind].join("|");
+	const kind = goesOutAlone(item.channel) ? "" : item.channel;
+	return [item.topicId, lookOf(item), item.day, item.time, kind].join("|");
 }
 
 export function groupCards(
@@ -145,13 +171,17 @@ export function matesOf<TItem extends PublicationCard>(
 	return siblings.filter((other) => groupKey(other) === groupKey(item));
 }
 
-export function isLocked(status: Status): boolean {
-	return status === "PUBLISHED" || status === "SCHEDULED";
+export function isLocked(item: PublicationCard): boolean {
+	return (
+		item.status === "PUBLISHED" ||
+		item.status === "SCHEDULED" ||
+		lookOf(item) === "SENDING"
+	);
 }
 
 export function hasContent(item: Publication): boolean {
 	return item.channel === "STORY"
-		? item.imageId !== null
+		? item.imageId !== null || item.videoId !== null
 		: item.text.trim().length > 0;
 }
 
@@ -217,6 +247,8 @@ export type FooterState =
 	| { kind: "look"; message: string; next: Publication }
 	| { kind: "approve"; message: string; label: string; fixing: boolean }
 	| { kind: "approved"; message: string }
+	| { kind: "failed"; message: string; uncertain: boolean }
+	| { kind: "sending"; message: string }
 	| { kind: "scheduled"; message: string }
 	| { kind: "idea" }
 	| { kind: "expired" };
@@ -225,8 +257,24 @@ export function footerState(
 	item: Publication,
 	mates: readonly Publication[],
 	isSeen: (item: Publication) => boolean,
+	publishes: boolean,
 ): FooterState {
 	const names = channelNames(mates);
+	const look = lookOf(item);
+
+	if (look === "FAILED") {
+		return {
+			kind: "failed",
+			message: item.delivery?.error ?? "Post nie wyszedł.",
+			uncertain: item.delivery?.uncertain ?? false,
+		};
+	}
+	if (look === "SENDING") {
+		return {
+			kind: "sending",
+			message: "Post właśnie się publikuje. Zwykle trwa to kilka minut.",
+		};
+	}
 
 	switch (item.status) {
 		case "PUBLISHED":
@@ -241,7 +289,7 @@ export function footerState(
 				message: `${names}: termin ${whenLabel(item)}. Zaplanowano poza plannerem, więc tu nie zmienisz tekstu ani terminu.`,
 			};
 		case "APPROVED":
-			return { kind: "approved", message: approvedMessage(item) };
+			return { kind: "approved", message: approvedMessage(item, publishes) };
 		default:
 	}
 
@@ -250,6 +298,14 @@ export function footerState(
 		return {
 			kind: "blocked",
 			message: `Nie można jeszcze zaakceptować. Brakuje treści: ${channelNames(gaps)}.`,
+		};
+	}
+
+	const refused = refusals(mates);
+	if (refused.length) {
+		return {
+			kind: "blocked",
+			message: `Nie można jeszcze zaakceptować. ${refused.join(" ")}`,
 		};
 	}
 
@@ -271,9 +327,50 @@ export function footerState(
 		fixing,
 		message: fixing
 			? "Szkic jest w poprawkach i ma otwarte uwagi."
-			: approveMessage(item),
+			: approveMessage(item, publishes),
 		label: `Akceptuję ${approvalObject(item, mates)}`,
 	};
+}
+
+function refusals(mates: readonly Publication[]): string[] {
+	const reasons = new Set(mates.flatMap((mate) => mate.gaps.slice(0, 1)));
+	return [...reasons].map((reason) => {
+		const affected = mates.filter((mate) => mate.gaps[0] === reason);
+		return affected.length === mates.length
+			? reason
+			: reason.replace(/\.(?= |$)/, `: ${channelNames(affected)}.`);
+	});
+}
+
+export function moveResult(
+	items: readonly PublicationCard[],
+	publishes: boolean,
+): string {
+	if (items.some((item) => item.delivery?.uncertain)) {
+		return "Nie wiadomo, czy post już wyszedł. Najpierw sprawdź profil, bo w nowym terminie może wyjść drugi raz.";
+	}
+	if (!items.some((item) => item.delivery)) return "Akceptacja zostaje.";
+	return publishes
+		? "Akceptacja zostaje, a publikacja ruszy sama w tym terminie."
+		: "Akceptacja zostaje. Publikowanie jest wyłączone, więc post sam nie wyjdzie.";
+}
+
+export function approvalWarning(items: readonly PublicationCard[]): string {
+	const uncertain = items.filter((item) => item.delivery?.uncertain);
+	if (!uncertain.length) return "";
+	const start =
+		items.length > 1
+			? `${channelNames(uncertain)}: nie wiadomo`
+			: "Nie wiadomo";
+	return `${start}, czy post już wyszedł. Najpierw sprawdź profil, bo po akceptacji może wyjść drugi raz.`;
+}
+
+export function retryText(item: PublicationCard): string {
+	if (!item.delivery?.uncertain) {
+		return `${CHANNEL_LABEL[item.channel]}: publikacja ruszy w ciągu kilku minut.`;
+	}
+	const place = item.channel === "FACEBOOK" ? "Facebooku" : "Instagramie";
+	return `Najpierw sprawdź profil na ${place}. Jeżeli post już tam jest, wróć i kliknij „Oznacz jako opublikowane”. Inaczej wyjdzie drugi raz.`;
 }
 
 function approvalObject(
@@ -285,24 +382,45 @@ function approvalObject(
 	return item.channel === "STORY" ? "Story" : "post";
 }
 
-function approveMessage(item: Publication): string {
+function approveMessage(item: Publication, publishes: boolean): string {
 	if (item.channel === "BLOG") {
 		return "Akceptujesz treść. Publikacja na stronie wymaga osobnej zgody.";
 	}
 	if (item.channel === "LINKEDIN") {
 		return "Akceptujesz treść. Na LinkedInie publikujesz ręcznie.";
 	}
+	if (publishes) {
+		return item.day
+			? `Akceptujesz treść i termin. Publikacja ruszy sama: ${whenLabel(item)}.`
+			: "Akceptujesz treść. Publikacja ruszy sama w terminie, który ustawisz.";
+	}
 	return item.day
 		? "Akceptujesz treść i termin. Publikację uruchomimy osobno."
 		: "Akceptujesz treść. Termin ustawisz później.";
 }
 
-function approvedMessage(item: Publication): string {
+function approvedMessage(item: Publication, publishes: boolean): string {
 	if (item.channel === "BLOG") {
 		return "Treść zaakceptowana. Wpis sam się nie opublikuje, potrzebna jest osobna zgoda.";
 	}
 	if (item.channel === "LINKEDIN") {
 		return "Zaakceptowane. Skopiuj tekst i opublikuj go na LinkedInie.";
+	}
+	if (item.delivery?.state === "paused") {
+		return "Publikowanie jest wyłączone, więc post sam nie wyjdzie.";
+	}
+	if (publishes && !item.delivery) {
+		return "Ta akceptacja jest sprzed włączenia publikowania, więc post sam nie wyjdzie. Cofnij ją i zaakceptuj jeszcze raz.";
+	}
+	if (publishes && item.day) {
+		const problem = item.delivery?.error;
+		if (problem) {
+			const term = item.delivery?.due ? "" : `Termin: ${whenLabel(item)}. `;
+			return `${term}${problem} Planner próbuje dalej, najdłużej do 2 godzin po terminie.`;
+		}
+		return item.delivery?.due
+			? "Publikacja ruszy w ciągu kilku minut."
+			: `Publikacja ruszy sama: ${whenLabel(item)}.`;
 	}
 	return item.day
 		? `Zaakceptowane na ${whenLabel(item)}. Czeka na zaplanowanie.`
@@ -321,7 +439,7 @@ export function eventText(
 		case "TEXT_CHANGED":
 			return "Zmiana tekstu";
 		case "MEDIA_CHANGED":
-			return "Zmiana grafiki albo linku";
+			return "Zmiana grafiki, wideo albo linku";
 		case "DATE_CHANGED":
 			if (!event.toDate) return "Termin zdjęty";
 			return event.fromDate
@@ -341,6 +459,12 @@ export function eventText(
 			return "Oznaczone jako zaplanowane poza plannerem";
 		case "PUBLISHED":
 			return "Oznaczone jako opublikowane";
+		case "DELIVERED":
+			return "Opublikowane automatycznie";
+		case "DELIVERY_FAILED":
+			return "Brak potwierdzenia publikacji";
+		case "DELIVERY_RETRIED":
+			return "Ponowna próba publikacji";
 		case "ARCHIVED":
 			return "Usunięte z listy";
 		case "RESTORED":

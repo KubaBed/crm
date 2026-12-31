@@ -1621,6 +1621,9 @@ enum PublicationEventKind {
   PUBLISHED
   ARCHIVED
   RESTORED
+  DELIVERED
+  DELIVERY_FAILED
+  DELIVERY_RETRIED
 }
 
 model PublicationTopic {
@@ -1651,7 +1654,10 @@ model Publication {
   video     Boolean   @default(false)
 
   imageId String?
-  image   PublicationImage? @relation(fields: [imageId], references: [id], onDelete: Restrict)
+  image   PublicationImage? @relation("PublicationPicture", fields: [imageId], references: [id], onDelete: Restrict)
+
+  videoId   String?
+  videoFile PublicationImage? @relation("PublicationVideo", fields: [videoId], references: [id], onDelete: Restrict)
 
   revision         Int  @default(1)
   approvedRevision Int?
@@ -1665,6 +1671,7 @@ model Publication {
 
   comments PublicationComment[]
   events   PublicationEvent[]
+  delivery PublicationDelivery?
 
   @@unique([topicId, channel])
   @@index([plannedAt])
@@ -1717,7 +1724,48 @@ model PublicationImage {
 
   createdAt DateTime @default(now())
 
-  publications Publication[]
+  publications Publication[] @relation("PublicationPicture")
+  videos       Publication[] @relation("PublicationVideo")
 
   @@map("publicationImage")
+}
+
+enum PublicationDeliveryState {
+  WAITING
+  PREPARING
+  READY
+  SENDING
+  CONFIRMING
+  SENT
+  FAILED
+}
+
+model PublicationDelivery {
+  id String @id @default(cuid())
+
+  publicationId String      @unique
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  revision Int
+  state    PublicationDeliveryState @default(WAITING)
+
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  leaseUntil    DateTime?
+
+  containerId String?
+  postId      String?
+  permalink   String?
+  error       String?
+  uncertain   Boolean @default(false)
+  note        String?
+  fileToken   String  @unique
+
+  startedAt DateTime?
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([state])
+  @@map("publicationDelivery")
 }

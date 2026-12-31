@@ -27,6 +27,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	addDays,
+	approvalWarning,
 	CHANNEL_LABEL,
 	CHANNELS,
 	type Channel,
@@ -34,10 +35,12 @@ import {
 	DEFAULT_TIME,
 	eventText,
 	footerState,
+	goesOutAlone,
 	isLocked,
 	matesOf,
 	type Publication,
 	type PublicationTopic,
+	retryText,
 	whenLabel,
 } from "@/lib/publications";
 import { useTRPC } from "@/lib/trpc/client";
@@ -62,6 +65,8 @@ const dayFormat = new Intl.DateTimeFormat(LOCALE, {
 const stamp = (iso: string) => stampFormat.format(new Date(iso));
 const dayStamp = (iso: string) => dayFormat.format(new Date(iso));
 
+const SENDING_REFRESH_MS = 15_000;
+
 type PanelProps = {
 	topicId: string;
 	channel: Channel | null;
@@ -78,7 +83,18 @@ export function PublicationPanel(props: PanelProps) {
 	const topic = useQuery(
 		trpc.publications.topic.queryOptions(
 			{ id: props.topicId },
-			{ retry: false, refetchOnWindowFocus: true },
+			{
+				retry: false,
+				refetchOnWindowFocus: true,
+				refetchInterval: ({ state }) =>
+					state.data?.publications.some(
+						({ delivery }) =>
+							delivery?.state === "sending" ||
+							(delivery?.state === "waiting" && delivery.due),
+					)
+						? SENDING_REFRESH_MS
+						: false,
+			},
 		),
 	);
 	const item =
@@ -128,7 +144,7 @@ function PanelBody({
 
 	const mates = matesOf(item, topic.publications);
 	const moving = alone ? [item] : mates;
-	const locked = isLocked(item.status);
+	const locked = isLocked(item);
 	const notes = locked
 		? []
 		: item.comments.filter(
@@ -183,7 +199,26 @@ function PanelBody({
 
 			<div className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 *:shrink-0">
 				<div className="flex flex-col items-start gap-2">
-					<StatusBadge status={item.status} />
+					<div className="flex flex-wrap items-center gap-2">
+						<StatusBadge item={item} />
+						{item.delivery?.permalink ? (
+							<Button variant="ghost" size="xs" asChild>
+								<a
+									href={item.delivery.permalink}
+									target="_blank"
+									rel="noopener noreferrer"
+								>
+									Otwórz post
+								</a>
+							</Button>
+						) : null}
+					</div>
+					{item.delivery?.note ? (
+						<p className="flex items-start gap-1.5 text-xs">
+							<Icon icon={Warning} className="mt-0.5 size-3.5 shrink-0" />
+							{item.delivery.note}
+						</p>
+					) : null}
 					<div className="flex flex-wrap items-center gap-2">
 						{locked || item.status === "EXPIRED" ? (
 							<span className="text-muted-foreground text-sm">
@@ -291,6 +326,7 @@ function PanelBody({
 				item={item}
 				mates={mates}
 				canApprove={topic.canApprove}
+				publishes={topic.publishes}
 				seen={seen}
 				actions={actions}
 				onOpen={(channel) => onOpen(topic.id, channel)}
@@ -555,6 +591,7 @@ function PanelFooter({
 	item,
 	mates,
 	canApprove,
+	publishes,
 	seen,
 	actions,
 	onOpen,
@@ -564,6 +601,7 @@ function PanelFooter({
 	item: Publication;
 	mates: Publication[];
 	canApprove: boolean;
+	publishes: boolean;
 	seen: ReadonlySet<string>;
 	actions: PublicationActions;
 	onOpen: (channel: Channel) => void;
@@ -571,8 +609,26 @@ function PanelFooter({
 	onClose: () => void;
 }) {
 	const [asking, setAsking] = useState(false);
-	const state = footerState(item, mates, (entry) =>
-		seen.has(`${entry.id}:${entry.revision}`),
+	const [retrying, setRetrying] = useState(false);
+	const state = footerState(
+		item,
+		mates,
+		(entry) => seen.has(`${entry.id}:${entry.revision}`),
+		publishes,
+	);
+	const automatic = publishes && goesOutAlone(item.channel);
+	const warning = approvalWarning(mates);
+	const doubtful =
+		item.delivery?.uncertain === true &&
+		["blocked", "look", "approve", "approved"].includes(state.kind);
+	const markButton = (
+		<Button
+			variant={item.channel === "LINKEDIN" ? "default" : "outline"}
+			disabled={actions.markPublished.isPending}
+			onClick={() => actions.markPublished.mutate({ id: item.id })}
+		>
+			Oznacz jako opublikowane
+		</Button>
 	);
 	const ids = mates.map((mate) => mate.id);
 	const names = channelNames(mates);
@@ -638,6 +694,11 @@ function PanelFooter({
 	return (
 		<div className="flex shrink-0 flex-col gap-2 border-t p-4">
 			{"message" in state ? <p className="text-sm">{state.message}</p> : null}
+			{doubtful ? (
+				<p className="text-sm">
+					Nie wiadomo, czy ten post już wyszedł. Sprawdź profil.
+				</p>
+			) : null}
 			<div className="flex flex-wrap gap-2">
 				{state.kind === "expired" || state.kind === "idea" ? (
 					<>
@@ -660,7 +721,9 @@ function PanelFooter({
 						variant={state.fixing ? "outline" : "default"}
 						className="flex-1"
 						disabled={actions.approve.isPending}
-						onClick={() => (unresolved ? setAsking(true) : approve())}
+						onClick={() =>
+							unresolved || automatic ? setAsking(true) : approve()
+						}
 					>
 						<Icon icon={Checkmark} data-icon="inline-start" />
 						{state.label}
@@ -671,16 +734,28 @@ function PanelFooter({
 						Do poprawki
 					</Button>
 				) : null}
+				{state.kind === "failed" && canApprove ? (
+					<>
+						<Button
+							variant={state.uncertain ? "outline" : "default"}
+							disabled={actions.retry.isPending}
+							onClick={() => setRetrying(true)}
+						>
+							Spróbuj ponownie
+						</Button>
+						{markButton}
+						<Button
+							variant="outline"
+							disabled={actions.withdraw.isPending}
+							onClick={() => actions.withdraw.mutate({ ids: [item.id] })}
+						>
+							Cofnij akceptację
+						</Button>
+					</>
+				) : null}
 				{state.kind === "approved" && canApprove ? (
 					<>
-						{item.channel === "LINKEDIN" ? (
-							<Button
-								disabled={actions.markPublished.isPending}
-								onClick={() => actions.markPublished.mutate({ id: item.id })}
-							>
-								Oznacz jako opublikowane
-							</Button>
-						) : null}
+						{item.channel === "LINKEDIN" ? markButton : null}
 						<Button
 							variant="outline"
 							disabled={actions.withdraw.isPending}
@@ -690,21 +765,50 @@ function PanelFooter({
 						</Button>
 					</>
 				) : null}
+				{doubtful && canApprove ? markButton : null}
 			</div>
 
 			<AlertDialog open={asking} onOpenChange={setAsking}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Zaakceptować mimo uwag?</AlertDialogTitle>
+						<AlertDialogTitle>
+							{unresolved
+								? "Zaakceptować mimo uwag?"
+								: "Zaakceptować do publikacji?"}
+						</AlertDialogTitle>
 						<AlertDialogDescription>
-							Twoje niezałatwione uwagi: {unresolved}. Po akceptacji zostaną w
-							historii.
+							{automatic
+								? item.day
+									? `${names}: termin ${whenLabel(item)}. Publikacja ruszy sama, a do tego czasu możesz cofnąć akceptację.`
+									: `${names}: publikacja ruszy sama w terminie, który ustawisz.`
+								: null}{" "}
+							{automatic ? warning : null}{" "}
+							{unresolved
+								? `Twoje niezałatwione uwagi: ${unresolved}. Po akceptacji zostaną w historii.`
+								: null}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel>Wróć</AlertDialogCancel>
 						<AlertDialogAction onClick={approve}>
-							Akceptuję mimo to
+							{unresolved ? "Akceptuję mimo to" : "Akceptuję"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+
+			<AlertDialog open={retrying} onOpenChange={setRetrying}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Opublikować teraz?</AlertDialogTitle>
+						<AlertDialogDescription>{retryText(item)}</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>Wróć</AlertDialogCancel>
+						<AlertDialogAction
+							onClick={() => actions.retry.mutate({ id: item.id })}
+						>
+							Opublikuj teraz
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

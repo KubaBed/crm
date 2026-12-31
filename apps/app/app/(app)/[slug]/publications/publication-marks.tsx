@@ -10,6 +10,7 @@ import LogoInstagram from "@carbon/icons-react/es/LogoInstagram";
 import LogoLinkedin from "@carbon/icons-react/es/LogoLinkedin";
 import Pending from "@carbon/icons-react/es/Pending";
 import Time from "@carbon/icons-react/es/Time";
+import Warning from "@carbon/icons-react/es/Warning";
 import { Badge } from "@crm/ui/components/badge";
 import { type CarbonIcon, Icon } from "@crm/ui/components/icon";
 import type { ScheduleTone } from "@crm/ui/components/schedule-calendar";
@@ -18,9 +19,10 @@ import {
 	CHANNELS,
 	type Channel,
 	channelNames,
+	LOOK_LABEL,
+	type Look,
+	lookOf,
 	type PublicationCard,
-	STATUS_LABEL,
-	type Status,
 } from "@/lib/publications";
 
 export const CHANNEL_ICON = {
@@ -31,7 +33,7 @@ export const CHANNEL_ICON = {
 	LINKEDIN: LogoLinkedin,
 } satisfies Record<Channel, CarbonIcon>;
 
-const STATUS_ICON = {
+const LOOK_ICON = {
 	IDEA: Idea,
 	DRAFT: Edit,
 	REVIEW: Pending,
@@ -39,9 +41,12 @@ const STATUS_ICON = {
 	SCHEDULED: Time,
 	PUBLISHED: CheckmarkFilled,
 	EXPIRED: Time,
-} satisfies Record<Status, CarbonIcon>;
+	QUEUED: Time,
+	SENDING: Time,
+	FAILED: Warning,
+} satisfies Record<Look, CarbonIcon>;
 
-export const STATUS_TONE = {
+const LOOK_TONE = {
 	IDEA: "draft",
 	DRAFT: "draft",
 	REVIEW: "waiting",
@@ -49,13 +54,31 @@ export const STATUS_TONE = {
 	SCHEDULED: "live",
 	PUBLISHED: "done",
 	EXPIRED: "done",
-} satisfies Record<Status, ScheduleTone>;
+	QUEUED: "live",
+	SENDING: "live",
+	FAILED: "failed",
+} satisfies Record<Look, ScheduleTone>;
 
-export function StatusBadge({ status }: { status: Status }) {
+const TONE_BADGE = {
+	live: "default",
+	failed: "alert",
+} as const;
+
+export function toneOf(item: PublicationCard): ScheduleTone {
+	return LOOK_TONE[lookOf(item)];
+}
+
+export function StatusBadge({ item }: { item: PublicationCard }) {
+	const look = lookOf(item);
+	const tone = LOOK_TONE[look];
 	return (
-		<Badge variant={status === "SCHEDULED" ? "default" : "outline"}>
-			<Icon icon={STATUS_ICON[status]} data-icon="inline-start" />
-			{STATUS_LABEL[status]}
+		<Badge
+			variant={
+				tone === "live" || tone === "failed" ? TONE_BADGE[tone] : "outline"
+			}
+		>
+			<Icon icon={LOOK_ICON[look]} data-icon="inline-start" />
+			{LOOK_LABEL[look]}
 		</Badge>
 	);
 }
@@ -97,8 +120,8 @@ export function CardFace({
 	return (
 		<>
 			<span className="flex min-w-0 flex-wrap items-center gap-1.5">
-				<Icon icon={STATUS_ICON[first.status]} className="size-3.5 shrink-0" />
-				<span className="sr-only">{STATUS_LABEL[first.status]}</span>
+				<Icon icon={LOOK_ICON[lookOf(first)]} className="size-3.5 shrink-0" />
+				<span className="sr-only">{LOOK_LABEL[lookOf(first)]}</span>
 				{showTime && first.time ? (
 					<span className="tabular-nums">{first.time}</span>
 				) : null}

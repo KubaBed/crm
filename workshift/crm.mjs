@@ -25,6 +25,7 @@
  *   crm.mjs planer [stan]                   publikacje: co czeka, otwarte uwagi Kuby, najbliższe terminy
  *   crm.mjs planer temat <topicId>          treść, uwagi i historia jednego tematu
  *   crm.mjs planer tekst <id> <plik.txt>    nowy tekst posta z pliku (cofa akceptację)
+ *   crm.mjs planer plik <id...> <plik>      grafika (zamieniana na JPG) albo wideo MP4 do 3 MB (cofa akceptację)
  *   crm.mjs planer uwaga <id> "<tekst>"     komentarz jako Claude
  *   crm.mjs planer zalatwione <commentId>   zamyka uwagę
  *   crm.mjs planer oddaj <id...>            szkic do akceptacji Kuby
@@ -228,8 +229,15 @@ const commands = {
 }
 
 const PUBLICATION_STATUS = { IDEA: 'pomysł', DRAFT: 'szkic', REVIEW: 'czeka na Kubę', APPROVED: 'zaakceptowane', SCHEDULED: 'zaplanowane', PUBLISHED: 'opublikowane', EXPIRED: 'przeterminowane' }
+const publicationState = (p) => {
+  const delivery = p.status === 'APPROVED' ? p.delivery : null
+  if (delivery?.state === 'failed') return `NIE WYSZŁO: ${delivery.error}`
+  if (delivery?.state === 'sending') return 'publikuje się'
+  if (delivery?.state === 'waiting' && p.day) return 'zaplanowane, wyjdzie samo'
+  return PUBLICATION_STATUS[p.status]
+}
 const publicationWhen = (p) => (p.day ? `${p.day}${p.time ? ` ${p.time}` : ''}` : 'bez terminu')
-const publicationLine = (p) => `  ${p.id}  ${publicationWhen(p)}  ${p.channel}  ${PUBLICATION_STATUS[p.status]}${p.openComments ? `  [otwarte uwagi: ${p.openComments}]` : ''}`
+const publicationLine = (p) => `  ${p.id}  ${publicationWhen(p)}  ${p.channel}  ${publicationState(p)}${p.openComments ? `  [otwarte uwagi: ${p.openComments}]` : ''}`
 
 const planner = {
   async stan() {
@@ -263,6 +271,24 @@ const planner = {
     console.log(`zapisane: ${id}`)
   },
 
+  async plik() {
+    const ids = positional.slice(2)
+    const file = ids.pop()
+    if (!ids.length) die('użycie: planer plik <id...> <plik>')
+    const { readFileSync } = await import('node:fs')
+    const video = /\.mp4$/i.test(file)
+    const content = video ? readFileSync(file) : await jpegOf(file)
+    const uploaded = await api('POST', `/publications/${video ? 'videos' : 'images'}`, {
+      content: content.toString('base64'),
+      ...(video ? {} : { mediaType: 'image/jpeg' }),
+    })
+    for (const id of ids) {
+      const { revision } = await findPublication(id)
+      await api('PATCH', `/publications/${id}`, { revision, [video ? 'videoId' : 'imageId']: uploaded.id })
+    }
+    console.log(`${video ? 'zapisane wideo' : 'zapisana grafika'}: ${ids.join(', ')}`)
+  },
+
   async uwaga(id, body) {
     if (!body) die('użycie: planer uwaga <id> "<tekst>"')
     await api('POST', `/publications/${id}/comments`, { body })
@@ -279,6 +305,21 @@ const planner = {
     await api('POST', '/publications/submit', { ids })
     console.log(`do akceptacji: ${ids.join(', ')}`)
   },
+}
+
+async function jpegOf(file) {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const folder = mkdtempSync(join(tmpdir(), 'planer-'))
+  const target = join(folder, 'grafika.jpg')
+  try {
+    execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', file, '--out', target], { stdio: 'ignore' })
+    return readFileSync(target)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 }
 
 async function findPublication(id) {
