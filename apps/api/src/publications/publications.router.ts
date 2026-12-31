@@ -32,6 +32,7 @@ import {
 	type PlanInput,
 	planInput,
 	resolveCommentInput,
+	retryInput,
 	reviewCountOutput,
 	rhythmOutput,
 	topicInput,
@@ -42,6 +43,7 @@ import {
 	updateInput,
 	uploadImageInput,
 	uploadImageOutput,
+	uploadVideoInput,
 } from "./publications.contracts";
 import { PublicationsService } from "./publications.service";
 import { PublicationsImportService } from "./publications-import.service";
@@ -174,6 +176,16 @@ export class PublicationsRouter {
 	}
 
 	@Mutation({
+		input: retryInput,
+		output: topicRefOutput,
+		meta: restMeta("POST", "/publications/{id}/retry", TAGS),
+	})
+	@UseMiddlewares(SessionOnlyMiddleware)
+	async retry(@Ctx() ctx: AuthedTrpcContext, @Input("id") id: string) {
+		return this.publications.retry(id, authorOf(ctx));
+	}
+
+	@Mutation({
 		input: idsInput,
 		output: topicRefOutput,
 		meta: restMeta("POST", "/publications/to-draft", TAGS),
@@ -228,6 +240,15 @@ export class PublicationsRouter {
 	})
 	async uploadImage(@Input() input: UploadImageInput) {
 		return this.publications.uploadImage(input);
+	}
+
+	@Mutation({
+		input: uploadVideoInput,
+		output: uploadImageOutput,
+		meta: restMeta("POST", "/publications/videos", TAGS),
+	})
+	async uploadVideo(@Input("content") content: string) {
+		return this.publications.uploadVideo(content);
 	}
 
 	@Mutation({

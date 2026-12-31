@@ -56,7 +56,7 @@ export function PublicationsList({
 									</span>
 									<span className="min-w-0 flex-1 basis-48">{first.title}</span>
 									<OpenComments items={group} />
-									<StatusBadge status={first.status} />
+									<StatusBadge item={first} />
 									<ChannelIcons items={group} />
 								</Button>
 							);

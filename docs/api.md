@@ -28,8 +28,12 @@ Nest's half is to report *that something happened*: `AgentTriggerService` writes
 `AgentTask` row. A row, not an HTTP call — the agent already leases from that table,
 so the row survives the agent being down.
 
-About to add a vendor client to `apps/api`? You want `apps/agent/agent/lib`. One
-documented exception, for timing: the exchange-rate fetcher, below.
+About to add a vendor client to `apps/api`? You want `apps/agent/agent/lib`. Two
+documented exceptions, for timing: the exchange-rate fetcher, below, and
+`publications/meta-graph.ts`. A person approves a post for an exact minute, and nothing
+about it is decided by a model, so `publications-delivery.service.ts` sends it. Its one
+rule: **the attempt is recorded before the request goes out, and an unanswered request
+is looked up, never repeated.** A post that went out twice cannot be taken back.
 
 ## One organization, and it is not a tenancy boundary
 

@@ -46,14 +46,16 @@ import {
 	daysBetween,
 	groupCards,
 	isLocked,
+	lookOf,
 	monthName,
+	moveResult,
 	type Publication,
 	type PublicationCard,
 	whenLabel,
 } from "@/lib/publications";
 import { useTRPC } from "@/lib/trpc/client";
 import { NewDraftForm } from "./new-draft-form";
-import { CardFace, CHANNEL_ICON, STATUS_TONE } from "./publication-marks";
+import { CardFace, CHANNEL_ICON, toneOf } from "./publication-marks";
 import { PublicationPanel } from "./publication-panel";
 import { PublicationsCalendar } from "./publications-calendar";
 import { PublicationsList } from "./publications-list";
@@ -128,7 +130,7 @@ export function PublicationsView() {
 		);
 	}
 
-	const { today, syncedAt } = board.data;
+	const { today, syncedAt, publishes } = board.data;
 	const place = (item: PublicationCard) => {
 		const spot = actions.moved[item.id];
 		return spot ? { ...item, ...spot } : item;
@@ -144,8 +146,9 @@ export function PublicationsView() {
 	const queue = all.filter(
 		(item) =>
 			visible(item) &&
-			(item.status === "REVIEW" || item.status === "EXPIRED" || !item.day),
+			(["REVIEW", "EXPIRED", "FAILED"].includes(lookOf(item)) || !item.day),
 	);
+	const failed = all.filter((item) => lookOf(item) === "FAILED");
 	const waiting = groupCards(all.filter((item) => item.status === "REVIEW"));
 
 	const open = (topicId: string, channel: Channel) => {
@@ -176,7 +179,7 @@ export function PublicationsView() {
 				item.topicId === first.item.topicId &&
 				!moving.has(item.id) &&
 				item.day !== null &&
-				!isLocked(item.status) &&
+				!isLocked(item) &&
 				item.status !== "APPROVED" &&
 				item.status !== "EXPIRED",
 		);
@@ -298,6 +301,9 @@ export function PublicationsView() {
 								? `Czeka na Ciebie: ${waiting.length}`
 								: "Nic nie czeka"}
 						</Badge>
+						{failed.length ? (
+							<Badge variant="alert">Nie wyszło: {failed.length}</Badge>
+						) : null}
 					</div>
 				</PageShellHeading>
 				<PageShellActions>
@@ -384,7 +390,7 @@ export function PublicationsView() {
 					renderOverlay={(id) => {
 						const group = groupOf(id);
 						return group?.[0] ? (
-							<ScheduleItemPreview tone={STATUS_TONE[group[0].status]}>
+							<ScheduleItemPreview tone={toneOf(group[0])}>
 								<CardFace items={group} />
 							</ScheduleItemPreview>
 						) : null;
@@ -437,7 +443,9 @@ export function PublicationsView() {
 			</PageShellContent>
 
 			<p className="text-muted-foreground text-xs">
-				Planner nie publikuje postów.{" "}
+				{publishes
+					? "Zaakceptowane posty na Facebooku, Instagramie i w Story publikują się same w ustawionym terminie."
+					: "Planner nie publikuje postów."}{" "}
 				{syncedAt
 					? `Ostatnia synchronizacja: ${formatDay(zonedDay(new Date(syncedAt)))}.`
 					: "Nie było jeszcze synchronizacji."}
@@ -458,6 +466,7 @@ export function PublicationsView() {
 
 			<ConfirmMove
 				moves={confirming}
+				publishes={publishes}
 				onCancel={() => setConfirming(null)}
 				onConfirm={(moves) => {
 					setConfirming(null);
@@ -468,8 +477,12 @@ export function PublicationsView() {
 	);
 }
 
-function confirmText(first: Move, moves: Move[]) {
+function confirmText(first: Move, moves: Move[], publishes: boolean) {
 	const names = channelNames(moves.map((move) => move.item));
+	const result = moveResult(
+		moves.map((move) => move.item),
+		publishes,
+	);
 	if (!first.day) {
 		return {
 			title: "Zdjąć zaakceptowany termin?",
@@ -480,28 +493,30 @@ function confirmText(first: Move, moves: Move[]) {
 	if (!first.item.day) {
 		return {
 			title: "Ustawić termin publikacji?",
-			description: `${names}: ${whenLabel(first)}. Akceptacja zostaje.`,
+			description: `${names}: ${whenLabel(first)}. ${result}`,
 			confirm: "Ustaw termin",
 		};
 	}
 	return {
 		title: "Zmienić zaakceptowany termin?",
-		description: `${names}: ${whenLabel(first.item)} → ${whenLabel(first)}. Akceptacja zostaje.`,
+		description: `${names}: ${whenLabel(first.item)} → ${whenLabel(first)}. ${result}`,
 		confirm: "Zmień termin",
 	};
 }
 
 function ConfirmMove({
 	moves,
+	publishes,
 	onCancel,
 	onConfirm,
 }: {
 	moves: Move[] | null;
+	publishes: boolean;
 	onCancel: () => void;
 	onConfirm: (moves: Move[]) => void;
 }) {
 	const first = moves?.[0];
-	const text = first && moves ? confirmText(first, moves) : null;
+	const text = first && moves ? confirmText(first, moves, publishes) : null;
 
 	return (
 		<AlertDialog

@@ -5,8 +5,7 @@ import {
 	PublicationStatus,
 } from "@crm/db/enums";
 import { z } from "zod";
-
-export const MAX_IMAGE_BYTES = 1024 * 1024;
+import { MEDIA } from "./publication-delivery-config";
 
 const id = z.string().min(1).max(64);
 const ids = z.array(id).min(1).max(20);
@@ -24,6 +23,16 @@ const actor = z.enum(PublicationActor);
 export const boardInput = z.object({ from: day, to: day });
 export type BoardInput = z.infer<typeof boardInput>;
 
+const delivery = z.object({
+	state: z.enum(["waiting", "paused", "sending", "sent", "failed"]),
+	due: z.boolean(),
+	error: z.string().nullable(),
+	uncertain: z.boolean(),
+	note: z.string().nullable(),
+	permalink: z.string().nullable(),
+});
+export type DeliveryView = z.infer<typeof delivery>;
+
 export const publicationCard = z.object({
 	id: z.string(),
 	topicId: z.string(),
@@ -34,6 +43,7 @@ export const publicationCard = z.object({
 	time: z.string().nullable(),
 	imageId: z.string().nullable(),
 	openComments: z.number(),
+	delivery: delivery.nullable(),
 	revision: z.number(),
 });
 export type PublicationCard = z.infer<typeof publicationCard>;
@@ -41,12 +51,16 @@ export type PublicationCard = z.infer<typeof publicationCard>;
 export const boardOutput = z.object({
 	today: z.string(),
 	syncedAt: z.string().nullable(),
+	publishes: z.boolean(),
 	planned: z.array(publicationCard),
 	queue: z.array(publicationCard),
 });
 export type Board = z.infer<typeof boardOutput>;
 
-export const reviewCountOutput = z.object({ count: z.number() });
+export const reviewCountOutput = z.object({
+	count: z.number(),
+	failed: z.number(),
+});
 
 const rhythmCell = z.object({
 	channel,
@@ -89,7 +103,11 @@ export const publicationDetail = publicationCard.extend({
 	text: z.string(),
 	previousText: z.string().nullable(),
 	link: z.string().nullable(),
+	linkLine: z.string().nullable(),
 	video: z.boolean(),
+	videoId: z.string().nullable(),
+	imageType: z.string().nullable(),
+	gaps: z.array(z.string()),
 	comments: z.array(publicationComment),
 	events: z.array(publicationEvent),
 });
@@ -101,6 +119,7 @@ export const topicOutput = z.object({
 	title: z.string(),
 	today: z.string(),
 	canApprove: z.boolean(),
+	publishes: z.boolean(),
 	publications: z.array(publicationDetail),
 });
 export type Topic = z.infer<typeof topicOutput>;
@@ -126,6 +145,7 @@ export const updateInput = z.object({
 	text: text.optional(),
 	link: link.nullable().optional(),
 	imageId: id.nullable().optional(),
+	videoId: id.nullable().optional(),
 	video: z.boolean().optional(),
 });
 export type UpdateInput = z.infer<typeof updateInput>;
@@ -158,15 +178,21 @@ export type CommentInput = z.infer<typeof commentInput>;
 
 export const resolveCommentInput = z.object({ id, resolved: z.boolean() });
 
+export const retryInput = z.object({ id });
+
 export const markPublishedInput = z.object({ id });
 
 export const topicRefOutput = z.object({ topicId: z.string() });
 
 export const uploadImageInput = z.object({
 	mediaType: z.enum(["image/webp", "image/png", "image/jpeg"]),
-	content: z.base64().max(Math.ceil(MAX_IMAGE_BYTES / 3) * 4),
+	content: z.base64().max(Math.ceil(MEDIA.imageBytes / 3) * 4),
 });
 export type UploadImageInput = z.infer<typeof uploadImageInput>;
+
+export const uploadVideoInput = z.object({
+	content: z.base64().max(Math.ceil(MEDIA.videoBytes / 3) * 4),
+});
 
 export const uploadImageOutput = z.object({ id: z.string() });
 

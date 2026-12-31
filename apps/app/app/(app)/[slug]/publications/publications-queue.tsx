@@ -12,11 +12,12 @@ import {
 import {
 	type Channel,
 	groupCards,
+	type Look,
+	lookOf,
 	type PublicationCard,
-	type Status,
 	whenLabel,
 } from "@/lib/publications";
-import { CardFace, STATUS_TONE } from "./publication-marks";
+import { CardFace, toneOf } from "./publication-marks";
 
 export const QUEUE_TARGET = "queue";
 
@@ -35,16 +36,20 @@ export function PublicationsQueue({
 	selectedTopic: string | null;
 	onOpen: (topicId: string, channel: Channel) => void;
 }) {
-	const groupsOf = (status: Status) =>
-		groupCards(items.filter((item) => item.status === status));
+	const groupsOf = (look: Look) =>
+		groupCards(items.filter((item) => lookOf(item) === look));
 	const shared = { droppable, selectedTopic, onOpen };
 	const approved = groupsOf("APPROVED");
 	const expired = groupsOf("EXPIRED");
+	const failed = groupsOf("FAILED");
 
 	return (
 		<ScheduleTray id={QUEUE_TARGET} enabled={droppable}>
 			<h2 className="border-b px-4 py-3 font-medium text-sm">Kolejka</h2>
 			<div className="relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+				{failed.length ? (
+					<QueueGroup title="Nie wyszło" groups={failed} {...shared} />
+				) : null}
 				<QueueGroup
 					title="Czeka na Ciebie"
 					groups={groupsOf("REVIEW")}
@@ -128,13 +133,13 @@ function QueueCards({ groups, droppable, selectedTopic, onOpen }: CardsProps) {
 			<ScheduleItem
 				key={first.id}
 				id={`${QUEUE_CARD}${first.id}`}
-				tone={STATUS_TONE[first.status]}
+				tone={toneOf(first)}
 				selected={first.topicId === selectedTopic}
 				draggable={droppable && first.status !== "EXPIRED"}
 				onSelect={() => onOpen(first.topicId, first.channel)}
 			>
 				<CardFace items={group} showTime={false} />
-				{first.status === "REVIEW" ? (
+				{first.status === "REVIEW" || lookOf(first) === "FAILED" ? (
 					<span className="text-muted-foreground">{whenLabel(first)}</span>
 				) : null}
 			</ScheduleItem>

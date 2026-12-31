@@ -27,7 +27,7 @@ import { fieldListInput, fieldListOutput, fieldByKeyInput, serializedFieldOutput
 import { googleConnectionStatusOutput, setAutoCreateInput, suppressDomainInput, suppressDomainOutput, threadInput, emailThreadOutput, calendarEventInput, calendarEventOutput } from "../google/google.contracts";
 import { purgeSyncedDataOutput, revokeAccessOutput, microsoftConnectionStatusOutput, setOutlookAutoCreateInput } from "../microsoft/microsoft.contracts";
 import { dealOffersInput, dealOffersOutput } from "../offers/offers.contracts";
-import { boardInput, boardOutput, reviewCountOutput, rhythmOutput, topicInput, topicOutput, createDraftInput, topicRefOutput, addChannelsInput, updateInput, planInput, idsInput, approveInput, markPublishedInput, commentInput, resolveCommentInput, uploadImageInput, uploadImageOutput, importInput, importOutput } from "../publications/publications.contracts";
+import { boardInput, boardOutput, reviewCountOutput, rhythmOutput, topicInput, topicOutput, createDraftInput, topicRefOutput, addChannelsInput, updateInput, planInput, idsInput, approveInput, markPublishedInput, retryInput, commentInput, resolveCommentInput, uploadImageInput, uploadImageOutput, uploadVideoInput, importInput, importOutput } from "../publications/publications.contracts";
 import { savedViewListInput, savedViewListOutput, savedViewCreateInput, savedViewOutput, savedViewUpdateArgs, savedViewIdInput, savedViewDeleteOutput } from "../saved-views/saved-views.contracts";
 import { agentModelOutput, modelCatalogOutput, setAgentModelInput, researchKeyOutput, setResearchKeyInput, archiveRetentionOutput, setArchiveRetentionDaysInput } from "../settings/settings.contracts";
 import { slackStatusOutput, slackMatchesOutput, slackChannelsInput, slackChannelsOutput, slackJoinChannelInput, slackJoinChannelOutput, slackRefreshPeopleOutput, slackCreateChannelInput, slackCreateChannelOutput, slackDisconnectOutput } from "../slack/slack.contracts";
@@ -631,6 +631,10 @@ const appRouter = t.router({
       .input(markPublishedInput)
       .output(topicRefOutput)
       .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    retry: publicProcedure
+      .input(retryInput)
+      .output(topicRefOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
     toDraft: publicProcedure
       .input(idsInput)
       .output(topicRefOutput)
@@ -653,6 +657,10 @@ const appRouter = t.router({
       .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
     uploadImage: publicProcedure
       .input(uploadImageInput)
+      .output(uploadImageOutput)
+      .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
+    uploadVideo: publicProcedure
+      .input(uploadVideoInput)
       .output(uploadImageOutput)
       .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
     import: publicProcedure

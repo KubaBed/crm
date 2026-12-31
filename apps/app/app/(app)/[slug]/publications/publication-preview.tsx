@@ -7,17 +7,16 @@ import { Icon } from "@crm/ui/components/icon";
 import { Markdown } from "@crm/ui/components/markdown";
 import { Textarea } from "@crm/ui/components/textarea";
 import { cn } from "@crm/ui/lib/utils";
-import Image from "next/image";
 import { useState } from "react";
 import { toast } from "sonner";
 import { plural } from "@/lib/plural";
 import {
 	diffWords,
-	imageUrl,
 	isLocked,
 	type Publication,
 	whenLabel,
 } from "@/lib/publications";
+import { PublicationFiles, PublicationMedia } from "./publication-files";
 import type { PublicationActions } from "./use-publication-actions";
 
 const MIN_QUOTE = 3;
@@ -48,24 +47,27 @@ export function PublicationPreview({
 		);
 	};
 
-	const picture = item.imageId ? (
-		<Image
-			src={imageUrl(item.imageId)}
-			alt={`Grafika: ${title}`}
-			width={720}
-			height={720}
-			unoptimized
-			className="h-auto w-full"
-		/>
-	) : null;
+	const picture =
+		item.imageId || item.videoId ? (
+			<PublicationMedia item={item} title={title} />
+		) : null;
 
 	if (item.channel === "STORY") {
-		return picture ? (
-			<div className="mx-auto w-full max-w-56 overflow-hidden rounded-lg border">
-				{picture}
+		return (
+			<div className="flex flex-col gap-2">
+				{picture ? (
+					<div className="mx-auto w-full max-w-56 overflow-hidden rounded-lg border">
+						{picture}
+					</div>
+				) : (
+					<p className="text-muted-foreground text-sm">
+						Brakuje grafiki albo wideo do Story.
+					</p>
+				)}
+				<div className="flex flex-wrap gap-2">
+					<PublicationFiles item={item} actions={actions} />
+				</div>
 			</div>
-		) : (
-			<p className="text-muted-foreground text-sm">Brakuje grafiki do Story.</p>
 		);
 	}
 
@@ -160,26 +162,28 @@ export function PublicationPreview({
 				{item.channel === "INSTAGRAM" ? picture : null}
 				{text}
 				{item.channel === "INSTAGRAM" ? null : picture}
-				{item.link && item.channel !== "LINKEDIN" ? (
+				{item.linkLine ? (
 					<p className="border-t px-4 py-2 text-muted-foreground text-xs wrap-anywhere">
-						{item.channel === "INSTAGRAM" ? "Link w komentarzu: " : "Link: "}
-						{item.link.replace(/^https?:\/\//, "")}
+						{item.channel === "INSTAGRAM"
+							? "Komentarz pod postem: "
+							: "Na końcu posta: "}
+						{item.linkLine}
 					</p>
 				) : null}
 			</div>
-			{item.video ? (
+			{item.video && !item.videoId ? (
 				<p className="text-muted-foreground text-xs">
 					To post wideo. Tu widać okładkę.
 				</p>
 			) : null}
 			<div className="flex flex-wrap gap-2">
-				{isLocked(item.status) ? null : (
+				{isLocked(item) ? null : (
 					<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
 						<Icon icon={Edit} data-icon="inline-start" />
 						Edytuj tekst
 					</Button>
 				)}
-				{item.previousText && !isLocked(item.status) ? (
+				{item.previousText && !isLocked(item) ? (
 					<Button
 						variant="outline"
 						size="sm"
@@ -195,6 +199,7 @@ export function PublicationPreview({
 						Skopiuj tekst
 					</Button>
 				) : null}
+				<PublicationFiles item={item} actions={actions} />
 			</div>
 		</div>
 	);

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { API_KEY_HEADER, WORKSPACE_ID } from "@crm/auth";
 import { db } from "@crm/db";
+import { ConfigService } from "@nestjs/config";
 import { type Author, authorOf } from "../src/publications/publication-author";
 import {
 	addDays,
@@ -16,6 +17,7 @@ import {
 	PublicationsService,
 	today,
 } from "../src/publications/publications.service";
+import { PublicationsDeliveryService } from "../src/publications/publications-delivery.service";
 import { PublicationsImportService } from "../src/publications/publications-import.service";
 import type { AuthedTrpcContext } from "../src/trpc/context.types";
 import { SessionOnlyMiddleware } from "../src/trpc/middlewares/session-only.middleware";
@@ -25,7 +27,10 @@ const ownerId = `owner-${suffix}`;
 const memberId = `member-${suffix}`;
 const slugPrefix = `spec-${suffix}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
 
-const service = new PublicationsService(db);
+const service = new PublicationsService(
+	db,
+	new PublicationsDeliveryService(db, new ConfigService({})),
+);
 const imports = new PublicationsImportService(db);
 
 const owner: Author = { userId: ownerId, name: "Owner", actor: "PERSON" };

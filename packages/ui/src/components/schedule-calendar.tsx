@@ -24,6 +24,7 @@ const scheduleItemVariants = cva(
 				draft: "border-muted-foreground/40 border-dashed bg-card hover:border-ring",
 				waiting: "border-warning/40 bg-warning/10 hover:border-warning",
 				live: "border-primary bg-primary/20 hover:border-ring",
+				failed: "border-destructive bg-destructive/10 hover:border-ring",
 				done: "border-transparent bg-foreground/5 text-muted-foreground hover:border-border",
 			},
 		},

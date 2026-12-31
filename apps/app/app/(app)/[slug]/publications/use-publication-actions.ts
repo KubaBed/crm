@@ -51,6 +51,13 @@ export function usePublicationActions() {
 	const markPublished = useMutation(
 		trpc.publications.markPublished.mutationOptions(shared),
 	);
+	const retry = useMutation(trpc.publications.retry.mutationOptions(shared));
+	const uploadImage = useMutation(
+		trpc.publications.uploadImage.mutationOptions(),
+	);
+	const uploadVideo = useMutation(
+		trpc.publications.uploadVideo.mutationOptions(),
+	);
 	const update = useMutation(trpc.publications.update.mutationOptions(shared));
 	const comment = useMutation(
 		trpc.publications.comment.mutationOptions(shared),
@@ -136,6 +143,9 @@ export function usePublicationActions() {
 		archive,
 		restore,
 		markPublished,
+		retry,
+		uploadImage,
+		uploadVideo,
 		update,
 		comment,
 		resolve,
