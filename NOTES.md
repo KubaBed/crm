@@ -360,3 +360,14 @@
 - `workshift/stop-check.py`: hook Stop podpinany w `~/.claude/settings.json`, bo sesje CRM startują w `~/Projekty`, a nie tutaj.
   Działa tylko, gdy sesja edytowała kod CRM. Trzy próby, potem przepuszcza z ostrzeżeniem. Wyłącznik: `touch ~/.claude/state/crm-check-off`.
 - `REVIEW.md`: definicja porażki i limit 5 nitów. `/code-review` czyta go z `origin/workshift`, więc działa dopiero po pushu.
+
+## 2026-12-31 - Vercel połączony z GitHubem
+
+- `crm-app` i `crm-api` są podpięte do `KubaBed/crm`, gałąź produkcyjna `workshift`. Merge wdraża oba projekty.
+- Build API w produkcji odpala `prisma migrate deploy` (`apps/api/scripts/build-func.mjs`), więc merge z migracją od razu zmienia bazę.
+  Oba projekty budują się równolegle, bez ustalonej kolejności, dlatego migracja musi działać też ze starszą wersją aplikacji.
+- Podglądy PR są wyłączone przez Ignored Build Step: `[ "$VERCEL_ENV" != "production" ]`. Zmienne są tylko dla produkcji,
+  a logowanie Google nie zna adresów podglądów.
+- Pułapka: przy podpinaniu przez API Vercel ustawił gałąź produkcyjną `main` mimo domyślnej `workshift` w repo.
+  Poprawka: `PATCH /v9/projects/<projekt>/branch` z `branch=workshift`.
+- Cofnięcie wdrożenia: Instant Rollback w Vercelu. Nie cofa migracji bazy.
