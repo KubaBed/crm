@@ -366,8 +366,11 @@
 - `crm-app` i `crm-api` są podpięte do `KubaBed/crm`, gałąź produkcyjna `workshift`. Merge wdraża oba projekty.
 - Build API w produkcji odpala `prisma migrate deploy` (`apps/api/scripts/build-func.mjs`), więc merge z migracją od razu zmienia bazę.
   Oba projekty budują się równolegle, bez ustalonej kolejności, dlatego migracja musi działać też ze starszą wersją aplikacji.
-- Podglądy PR są wyłączone przez Ignored Build Step: `[ "$VERCEL_ENV" != "production" ]`. Zmienne są tylko dla produkcji,
-  a logowanie Google nie zna adresów podglądów.
+- Podglądy PR są wyłączone przez Ignored Build Step w wariancie „Only build production”:
+  `if [ "$VERCEL_ENV" == "production" ]; then exit 1; else exit 0; fi`. Zmienne są tylko dla produkcji, a logowanie Google
+  nie zna adresów podglądów.
+- Pułapka: skrócona wersja `[ "$VERCEL_ENV" != "production" ]` lokalnie zwraca dobre kody, ale Vercel anulował przy niej także
+  produkcję (merge PR #19), a status na GitHubie był zielony. Po zmianie reguły sprawdź, czy wdrożenie ma stan READY.
 - Pułapka: przy podpinaniu przez API Vercel ustawił gałąź produkcyjną `main` mimo domyślnej `workshift` w repo.
   Poprawka: `PATCH /v9/projects/<projekt>/branch` z `branch=workshift`.
 - Cofnięcie wdrożenia: Instant Rollback w Vercelu. Nie cofa migracji bazy.
