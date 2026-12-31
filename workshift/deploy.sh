@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Deploy jednego z dwóch projektów Vercel z korzenia monorepo.
+# Ręczny, awaryjny deploy jednego z dwóch projektów Vercel z korzenia monorepo.
+# Od 2026-12-31 produkcję wdraża Vercel po merge'u do gałęzi `workshift`.
 #
 # Oba projekty (crm-app z rootDirectory=apps/app, crm-api z root=repo) deployujemy z korzenia
 # repo, bo CLI dokleja rootDirectory do cwd: `--cwd apps/app` dawało "apps/app/apps/app".

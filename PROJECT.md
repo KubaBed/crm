@@ -62,7 +62,8 @@ Supabase: SimpleCRM wyeksportowany do `~/Backups/simplecrm/` i spauzowany; nowy 
 
 Vercel: projekty `crm-app` i `crm-api`, domeny `crm2.workshift.pl` / `api.crm.workshift.pl`,
 env produkcyjne (poza bazą), GitHub secrets cronu. Szczegóły i gotchas w `NOTES.md`.
-Deploy: `workshift/deploy.sh <api|app> [--prod]` z korzenia repo.
+Deploy: od 31.12.2026 merge do `workshift` wdraża na produkcję oba projekty, a build API stosuje migracje bazy.
+Awaryjnie ręcznie: `workshift/deploy.sh <api|app> --prod` z korzenia repo.
 
 ## Next action
 
