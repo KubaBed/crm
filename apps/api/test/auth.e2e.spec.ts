@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import type { INestApplication } from "@nestjs/common";
 import { Test, type TestingModule } from "@nestjs/testing";
 import request from "supertest";
@@ -77,5 +77,81 @@ describe("Auth (e2e)", () => {
 		);
 
 		expect(response.status).toBe(401);
+	});
+
+	describe("a session whose address is not on the allow-list", () => {
+		const signedInAs = async (email: string) => {
+			const { auth } = await import("@crm/auth");
+			const session = {
+				user: { id: "user-1", email },
+				session: { id: "session-1", expiresAt: new Date(Date.now() + 60_000) },
+			};
+
+			return spyOn(auth.api, "getSession").mockResolvedValue(session as never);
+		};
+
+		const withAllowList = async (value: string, fn: () => Promise<void>) => {
+			const previous = process.env.ALLOWED_SIGN_IN;
+			process.env.ALLOWED_SIGN_IN = value;
+
+			try {
+				await fn();
+			} finally {
+				process.env.ALLOWED_SIGN_IN = previous;
+			}
+		};
+
+		it("is refused on every route the library guard protects", async () => {
+			const spy = await signedInAs("stranger@elsewhere.test");
+
+			try {
+				await withAllowList("example.com", async () => {
+					for (const path of [
+						"/auth/me",
+						"/api/conversations/attachments/attachment-1",
+						"/api/publications/images/image-1",
+					]) {
+						await request(app.getHttpServer()).get(path).expect(401);
+					}
+				});
+			} finally {
+				spy.mockRestore();
+			}
+		});
+
+		it("reads as signed out on the optional-auth route", async () => {
+			const spy = await signedInAs("stranger@elsewhere.test");
+
+			try {
+				await withAllowList("example.com", async () => {
+					const response = await request(app.getHttpServer())
+						.get("/auth/session")
+						.expect(200);
+
+					expect(response.body).toEqual({ authenticated: false, user: null });
+				});
+			} finally {
+				spy.mockRestore();
+			}
+		});
+
+		it("still admits a session whose address is on it", async () => {
+			const spy = await signedInAs("lewis@example.com");
+
+			try {
+				await withAllowList("example.com", async () => {
+					const response = await request(app.getHttpServer())
+						.get("/auth/session")
+						.expect(200);
+
+					expect(response.body).toMatchObject({
+						authenticated: true,
+						user: { id: "user-1", email: "lewis@example.com" },
+					});
+				});
+			} finally {
+				spy.mockRestore();
+			}
+		});
 	});
 });

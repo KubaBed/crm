@@ -1,8 +1,8 @@
 import "@crm/env/load";
+import { requireOwnMicrosoftTenant } from "./microsoft-tenant";
 
 const DEFAULT_API_URL = "http://localhost:3001";
 const DEFAULT_APP_URL = "http://localhost:3000";
-const DEFAULT_MICROSOFT_TENANT = "common";
 
 const optional = (key: string): string | undefined => {
 	const value = process.env[key];
@@ -38,7 +38,7 @@ const microsoftCredentials = ():
 
 	return {
 		...credentials,
-		tenantId: optional("MICROSOFT_TENANT_ID") ?? DEFAULT_MICROSOFT_TENANT,
+		tenantId: requireOwnMicrosoftTenant(optional("MICROSOFT_TENANT_ID")),
 	};
 };
 

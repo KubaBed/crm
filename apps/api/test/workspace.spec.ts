@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { isWorkspaceEmail } from "@crm/auth/workspace";
+import { allowedSession, isWorkspaceEmail } from "@crm/auth/workspace";
 import { externalParticipants } from "../src/mailbox/participants";
 
 beforeEach(() => {
@@ -93,5 +93,23 @@ describe("internal addresses never become leads", () => {
 				options,
 			),
 		).toEqual([]);
+	});
+});
+
+describe("allowedSession", () => {
+	const session = { user: { email: "lewis@acme.com" }, session: { id: "s1" } };
+
+	it("keeps a session whose address is still allowed", () => {
+		expect(allowedSession(session)).toBe(session);
+	});
+
+	it("drops a session once its address leaves the allow-list", () => {
+		process.env.ALLOWED_SIGN_IN = "other.com";
+		expect(allowedSession(session)).toBeNull();
+	});
+
+	it("stays empty when nobody is signed in", () => {
+		expect(allowedSession(null)).toBeNull();
+		expect(allowedSession(undefined)).toBeNull();
 	});
 });

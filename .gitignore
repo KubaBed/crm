@@ -54,3 +54,6 @@ yarn-error.log*
 # Workshift: eksporty i dane klientów nigdy do publicznego forka
 workshift/export/
 workshift/*.json
+
+__pycache__/
+*.pyc

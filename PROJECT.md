@@ -33,6 +33,7 @@ Turborepo + Bun. `apps/app` Next.js (shadcn), `apps/api` NestJS + nestjs-trpc + 
 | `workshift/` | własne skrypty: `crm.mjs` (klient API), `sync-vault-crm.mjs` (vault -> CRM), `export/` |
 | `.github/workflows/cron-mailboxes.yml` | cron syncu skrzynki i sweep otwarć ofert co 5 min (Vercel Hobby robi tylko dzienne) |
 | `apps/api/src/offers/`, `record-sheet/deal-offers.tsx` | oferty z landingu (schemat `offers`, poza Prismą): sekcja "Oferta" na dealu, `GET /rest/deals/{id}/offers`, `POST /internal/offers/first-opens` (notatka przy pierwszym otwarciu); autor "z oferty" w `timeline-entry.tsx` |
+| `packages/auth/src/` (`microsoft-tenant.ts`, `env.ts`, `auth.ts`, `workspace.ts`), `apps/api/src/trpc/trpc.context.ts`, `apps/app/lib/session.ts` | bezpieczeństwo (31.12.2026): Microsoft wymaga własnego `MICROSOFT_TENANT_ID` i nie jest zaufanym dostawcą przy łączeniu kont; lista `ALLOWED_SIGN_IN` sprawdzana także przy tworzeniu i odczycie sesji |
 
 Upstream merge: `git fetch upstream --tags && git merge <tag>` po przeczytaniu CHANGELOG. Nigdy automatycznie.
 

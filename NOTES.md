@@ -151,8 +151,8 @@
   bez środków zwracał 401. Kuba 08.09 zrobił `hermes update` do `main` (fix po v0.21.0), config
   zmigrowany do schematu `model.default` (`provider: opencode-go`, `default: deepseek-v4-flash`).
 - Dowód: `hermes chat -q` odpowiada; cron lead-research 09.09 06:37 przeszedł na Go bez fallbacku
-  (10 wywołań API, `base_url=https://opencode.ai/zen/go/v1`) i dodał 3 firmy: Amplus, MB Recycling,
-  180heartbeats (Zrodlo=Cron research, NIP, PKD, notatka z sygnałem i decydentem).
+  (10 wywołań API, `base_url=https://opencode.ai/zen/go/v1`) i dodał 3 firmy
+  (nazwy tylko w CRM; Zrodlo=Cron research, NIP, PKD, notatka z sygnałem i decydentem).
 - Do rozważenia przez Kubę: `fallback_model` w `config.yaml` (linie 622-628) nadal kończy się na
   `opencode-zen/MiniMax-M2.5` bez środków i używa prefiksów `deepseek/...`, `moonshotai/...`, których
   flat-namespace Go nie zna. Lepszy fallback: `openrouter` + `deepseek/deepseek-v4-flash` (działał 04-07.09).
@@ -374,3 +374,18 @@
 - Pułapka: przy podpinaniu przez API Vercel ustawił gałąź produkcyjną `main` mimo domyślnej `workshift` w repo.
   Poprawka: `PATCH /v9/projects/<projekt>/branch` z `branch=workshift`.
 - Cofnięcie wdrożenia: Instant Rollback w Vercelu. Nie cofa migracji bazy.
+
+## 2026-12-31 - poprawki po przeglądzie bezpieczeństwa z 23.12
+
+- Microsoft: `MICROSOFT_TENANT_ID` jest wymagany, gdy logowanie Microsoft jest skonfigurowane, a wartości `common`,
+  `organizations` i `consumers` zatrzymują start. Microsoft zniknął z `trustedProviders`. Na produkcji Microsoft
+  pozostaje wyłączony, więc nic się nie zmienia w działaniu.
+- Lista `ALLOWED_SIGN_IN`: adres spoza listy nie dostaje nowej sesji, a istniejąca sesja i klucz API przestają działać
+  w tRPC, moście REST i aplikacji. Kontrolery ze strażnikiem biblioteki (`/auth/me`, załączniki rozmów, obrazy
+  publikacji) dostają tę samą kontrolę w jednym miejscu: `withSignInAllowList` w `apps/api/src/auth/allow-listed-auth.ts`,
+  podpięte w `app.module.ts`. Poza zasięgiem zostają endpointy samego better-auth pod `/api/auth/*`: przy zmianie listy
+  trzeba usunąć sesje i klucze API osób, które z niej wypadły.
+- Logi: token w adresie `/api/publications/files/<token>/<kind>` jest zastępowany przez `[redacted]` w logu żądań
+  i w logu wyjątków (`apps/api/src/logging/loggable-path.ts`). Nowa trasa z sekretem w ścieżce wymaga dopisania tam wzorca.
+- Z repo wyszły nazwy firm z notatki z 09.09 i skompilowany plik Pythona. Notatki z nazwami klientów i leadów idą
+  do vaulta, nie tutaj (repo jest publiczne).
