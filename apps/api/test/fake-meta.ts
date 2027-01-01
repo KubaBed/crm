@@ -1,3 +1,5 @@
+import { setSystemTime } from "bun:test";
+
 type Post = { id: string; text: string; at: string; account: string };
 type Container = { status: string; fields: Record<string, string> };
 
@@ -15,6 +17,7 @@ export class FakeMeta {
 	containerStatus = "FINISHED";
 	videoStatus = "ready";
 	delayMs = 0;
+	stall: { on: string; ms: number } | null = null;
 	private next = 1;
 	private readonly server = Bun.serve({
 		port: 0,
@@ -36,9 +39,12 @@ export class FakeMeta {
 		this.containerStatus = "FINISHED";
 		this.videoStatus = "ready";
 		this.delayMs = 0;
+		this.stall = null;
+		setSystemTime();
 	}
 
 	stop(): void {
+		setSystemTime();
 		void this.server.stop(true);
 	}
 
@@ -46,6 +52,9 @@ export class FakeMeta {
 		const path = new URL(request.url).pathname;
 		this.calls.push(`${request.method} ${path}`);
 		if (this.delayMs) await Bun.sleep(this.delayMs);
+		if (this.stall && path.endsWith(this.stall.on)) {
+			setSystemTime(new Date(Date.now() + this.stall.ms));
+		}
 		if (this.tokenFault) return failure(190, "Invalid OAuth access token");
 		const fields =
 			request.method === "POST"
