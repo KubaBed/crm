@@ -416,6 +416,36 @@ describe("import", () => {
 		});
 	});
 
+	it("marks an approved post as live when its source says so and names the assistant", async () => {
+		const linkedin = {
+			channel: "LINKEDIN",
+			status: "REVIEW",
+			text: "Approved",
+		};
+		await imports.run(importTopic("approved", [linkedin]), assistant);
+		const { item } = await imported("approved", "LINKEDIN");
+		await service.approve(
+			{ items: [{ id: item.id, revision: item.revision }] },
+			owner,
+		);
+
+		const live = {
+			...linkedin,
+			status: "PUBLISHED",
+			day: today(),
+			externalId: "ext-2",
+		};
+		expect(
+			(await imports.run(importTopic("approved", [live]), assistant)).updated,
+		).toBe(1);
+		const after = (await imported("approved", "LINKEDIN")).item;
+		expect(after.status).toBe("PUBLISHED");
+		expect(after.events.at(-1)).toMatchObject({
+			kind: "PUBLISHED",
+			actor: "ASSISTANT",
+		});
+	});
+
 	it("does not bring back what was removed", async () => {
 		const idea = [{ channel: "LINKEDIN", status: "IDEA", text: "" }];
 		await imports.run(importTopic("gone", idea), assistant);

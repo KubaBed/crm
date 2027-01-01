@@ -9,13 +9,17 @@ import {
 import { WORKSPACE_ID } from "@crm/auth";
 import { db } from "@crm/db";
 import { ConfigService } from "@nestjs/config";
+import { Test } from "@nestjs/testing";
+import request from "supertest";
 import type { Author } from "../src/publications/publication-author";
 import { addDays } from "../src/publications/publication-days";
 import { facebookText } from "../src/publications/publication-delivery";
+import { DELIVERY } from "../src/publications/publication-delivery-config";
 import {
 	importInput,
 	type PublicationDetail,
 } from "../src/publications/publications.contracts";
+import { PublicationsController } from "../src/publications/publications.controller";
 import {
 	PublicationsService,
 	today,
@@ -252,6 +256,42 @@ describe("publishing approved posts", () => {
 		const item = await read(bad);
 		expect(item.status).toBe("PUBLISHED");
 		expect(item.delivery?.note).toContain("komentarza z linkiem");
+	});
+});
+
+describe("a slow answer from Meta", () => {
+	const late = DELIVERY.run.budgetMs + 1000;
+
+	it("starts no further call once the run is out of time and resumes later", async () => {
+		const topicId = await ready("INSTAGRAM");
+		meta.stall = { on: PAGE_ID, ms: late };
+		await delivery.run();
+		expect(meta.calls).toEqual([`GET /${PAGE_ID}`]);
+		expect(await stored(topicId)).toMatchObject({
+			state: "WAITING",
+			leaseUntil: null,
+			error: null,
+		});
+
+		meta.reset();
+		await tick();
+		expect((await read(topicId)).status).toBe("PUBLISHED");
+	});
+
+	it("says so when there was no time left for the link comment", async () => {
+		const topicId = await ready("INSTAGRAM", {
+			link: "https://workshift.pl/blog/spec",
+		});
+		await db.publicationDelivery.updateMany({
+			where: { publication: { topicId } },
+			data: { state: "READY", containerId: "container-slow" },
+		});
+		meta.stall = { on: "media_publish", ms: late };
+		await tick();
+		const item = await read(topicId);
+		expect(item.status).toBe("PUBLISHED");
+		expect(item.delivery?.note).toContain("komentarza z linkiem");
+		expect(meta.comments).toHaveLength(0);
 	});
 });
 
@@ -500,6 +540,36 @@ describe("files", () => {
 		await expect(delivery.file(token, "video")).rejects.toThrow();
 		await tick(2);
 		await expect(delivery.file(token, "image")).rejects.toThrow();
+	});
+
+	it("answer a byte range and ignore one that ends before it starts", async () => {
+		const topicId = await ready("FACEBOOK");
+		const token = (await stored(topicId))?.fileToken ?? "";
+		const module = await Test.createTestingModule({
+			controllers: [PublicationsController],
+			providers: [
+				{ provide: PublicationsService, useValue: service },
+				{ provide: PublicationsDeliveryService, useValue: delivery },
+			],
+		}).compile();
+		const app = module.createNestApplication();
+		await app.init();
+		const file = `/api/publications/files/${token}/image`;
+		const size = Buffer.from(JPEG, "base64").byteLength;
+
+		const part = await request(app.getHttpServer())
+			.get(file)
+			.set("Range", "bytes=2-5");
+		expect(part.status).toBe(206);
+		expect(part.headers["content-range"]).toBe(`bytes 2-5/${size}`);
+		expect(part.headers["content-length"]).toBe("4");
+
+		const reversed = await request(app.getHttpServer())
+			.get(file)
+			.set("Range", "bytes=5-2");
+		expect(reversed.status).toBe(200);
+		expect(reversed.headers["content-length"]).toBe(size.toString());
+		await app.close();
 	});
 
 	it("does not repeat a link already in the text", () => {

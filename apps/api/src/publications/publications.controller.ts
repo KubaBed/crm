@@ -84,11 +84,11 @@ function stream(
 
 	const match = /^bytes=(\d+)-(\d*)$/.exec(range ?? "");
 	const start = Number(match?.[1] ?? 0);
-	if (!match || start >= size) {
+	const end = Math.min(match?.[2] ? Number(match[2]) : size - 1, size - 1);
+	if (!match || start >= size || end < start) {
 		response.setHeader("Content-Length", size.toString());
 		return new StreamableFile(content);
 	}
-	const end = Math.min(match[2] ? Number(match[2]) : size - 1, size - 1);
 	response.status(206);
 	response.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
 	response.setHeader("Content-Length", (end - start + 1).toString());

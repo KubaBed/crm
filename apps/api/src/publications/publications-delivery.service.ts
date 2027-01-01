@@ -29,7 +29,7 @@ const include = {
 type Row = Prisma.PublicationDeliveryGetPayload<{ include: typeof include }>;
 type Patch = Prisma.PublicationDeliveryUncheckedUpdateInput;
 type Post = { id: string; permalink: string | null };
-type Channel = { graph: MetaGraph; page: GraphPage };
+type Channel = { graph: MetaGraph; page: GraphPage; deadline: number };
 export type FileKind = "image" | "video";
 export type DeliveryRun = { sent: number; failed: number; waiting: number };
 
@@ -62,8 +62,8 @@ export class PublicationsDeliveryService {
 		const result: DeliveryRun = { sent: 0, failed: 0, waiting: 0 };
 		if (!this.graph || !this.pageId) return result;
 
-		result.failed += await this.giveUpOnLate();
 		const deadline = Date.now() + DELIVERY.run.budgetMs;
+		result.failed += await this.giveUpOnLate();
 		const ids = await this.candidates();
 		let page: GraphPage | null = null;
 
@@ -73,7 +73,7 @@ export class PublicationsDeliveryService {
 			if (!row) continue;
 			try {
 				page ??= await this.graph.page(this.pageId);
-				await this.advance(row, { graph: this.graph, page });
+				await this.advance(row, { graph: this.graph, page, deadline });
 			} catch (cause) {
 				await this.stumble(row, cause);
 			}
@@ -152,6 +152,7 @@ export class PublicationsDeliveryService {
 	}
 
 	private async advance(row: Row, channel: Channel): Promise<void> {
+		if (outOfTime(channel)) return this.save(row, {});
 		switch (row.state) {
 			case "WAITING":
 				return this.prepare(row, channel);
@@ -179,6 +180,7 @@ export class PublicationsDeliveryService {
 			await this.save(row, { state: "READY", error: null });
 			return this.continueIfDue(row, channel);
 		}
+		if (outOfTime(channel)) return this.save(row, {});
 
 		const accountId = instagramOf(channel.page);
 		const containerId = await channel.graph.createContainer(
@@ -213,6 +215,7 @@ export class PublicationsDeliveryService {
 
 	private async checkContainer(row: Row, channel: Channel): Promise<void> {
 		if (!row.containerId) return this.save(row, { state: "WAITING" });
+		if (outOfTime(channel)) return this.save(row, {});
 		const status = await channel.graph.containerStatus(row.containerId);
 		if (status === "FINISHED") {
 			await this.save(row, { state: "READY", error: null });
@@ -234,6 +237,7 @@ export class PublicationsDeliveryService {
 	}
 
 	private async dispatch(row: Row, channel: Channel): Promise<void> {
+		if (outOfTime(channel)) return this.save(row, {});
 		const startedAt = new Date();
 		const cleared = await this.db.$transaction(async (tx) => {
 			await tx.$queryRaw`SELECT id FROM "publication" WHERE id = ${row.publicationId} FOR UPDATE`;
@@ -309,6 +313,7 @@ export class PublicationsDeliveryService {
 		const { graph, page } = channel;
 		const { publication } = row;
 		const instagram = publication.channel !== "FACEBOOK";
+		if (outOfTime(channel)) return this.save(row, {});
 
 		if (instagram && row.containerId) {
 			const status = await graph.containerStatus(row.containerId);
@@ -327,6 +332,7 @@ export class PublicationsDeliveryService {
 			}
 		}
 
+		if (outOfTime(channel)) return this.save(row, {});
 		const story = publication.channel === "STORY";
 		const text = instagram
 			? publication.text
@@ -397,16 +403,22 @@ export class PublicationsDeliveryService {
 			publication.text,
 		);
 		if (publication.channel === "INSTAGRAM" && line) {
-			await graph.comment(post.id, line).catch(() =>
-				this.db.publicationDelivery.update({
+			const commented = outOfTime(channel)
+				? false
+				: await graph.comment(post.id, line).then(
+						() => true,
+						() => false,
+					);
+			if (!commented) {
+				await this.db.publicationDelivery.update({
 					where: { id: row.id },
 					data: {
 						note: "Post wyszedł, ale nie udało się potwierdzić komentarza z linkiem. Sprawdź na Instagramie i jeżeli go nie ma, dodaj ten komentarz ręcznie.",
 					},
-				}),
-			);
+				});
+			}
 		}
-		if (post.permalink) return;
+		if (post.permalink || outOfTime(channel)) return;
 		const permalink = await (publication.channel === "FACEBOOK"
 			? graph.pageLink(page, post.id)
 			: graph.instagramLink(post.id)
@@ -518,6 +530,10 @@ export class PublicationsDeliveryService {
 
 function eventOf(kind: "DELIVERED" | "DELIVERY_FAILED") {
 	return { kind, actor: "ASSISTANT", authorName: DELIVERY_AUTHOR } as const;
+}
+
+function outOfTime(channel: Channel): boolean {
+	return Date.now() > channel.deadline;
 }
 
 function soon(): Date {
